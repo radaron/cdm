@@ -1,3 +1,5 @@
 node_modules
 dist
 build
+screenshots/test-results
+screenshots/playwright-report

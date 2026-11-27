@@ -18,3 +18,13 @@ lint:
 	$(MAKE) -C webapp lint
 	$(MAKE) -C cli lint
 	$(MAKE) -C client lint
+	$(MAKE) -C webapp/frontend/screenshots lint
+
+screenshots-install:
+	$(MAKE) -C webapp/frontend/screenshots install
+
+screenshots:
+	$(MAKE) -C webapp/frontend/screenshots capture
+
+screenshots-check:
+	$(MAKE) -C webapp/frontend/screenshots check
