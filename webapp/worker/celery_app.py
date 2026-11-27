@@ -14,8 +14,12 @@ app.conf.accept_content = ["json"]
 app.conf.timezone = "UTC"
 
 app.conf.beat_schedule = {
+    "revoke-inactive-sessions-daily": {
+        "task": "worker.tasks.revoke_inactive_sessions",
+        "schedule": crontab(hour=4, minute=0),
+    },
     "scan-wishlist-weekly": {
         "task": "worker.tasks.scan_all_wishlist",
         "schedule": crontab(hour=3, minute=0, day_of_week=5),
-    }
+    },
 }

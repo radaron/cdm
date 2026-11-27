@@ -1,5 +1,5 @@
 from copy import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from celery import group
 from celery.result import allow_join_result
@@ -13,18 +13,44 @@ from ncoreparser import (
     SearchParamType,
     SearchParamWhere,
 )
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import joinedload
 
 from service.constant import map_category_path
-from service.models.database import Base, Device, User, Wishlist, WishlistScan
+from service.models.database import (
+    Base,
+    Device,
+    RefreshSession,
+    User,
+    Wishlist,
+    WishlistScan,
+)
 from service.util.configuration import settings
 from service.util.logger import logger
 from worker.celery_app import app
 from worker.db import SyncSession, engine
 from worker.email_service import send_wishlist_status_email
 
+REFRESH_SESSION_INACTIVITY_TIMEOUT = timedelta(days=90)
+
 Base.metadata.create_all(engine)
+
+
+@app.task(name="worker.tasks.revoke_inactive_sessions")
+def revoke_inactive_sessions() -> int:
+    cutoff = datetime.now(tz=timezone.utc) - REFRESH_SESSION_INACTIVITY_TIMEOUT
+    with SyncSession() as session:
+        result = session.connection().execute(
+            delete(RefreshSession).where(
+                func.coalesce(RefreshSession.last_used_at, RefreshSession.created_at)
+                < cutoff
+            )
+        )
+        session.commit()
+        revoked_count = result.rowcount
+
+    logger.info("Revoked %d session(s) inactive for over 90 days", revoked_count)
+    return revoked_count
 
 
 def _get_ncore_credential(user: User) -> tuple[str, str]:

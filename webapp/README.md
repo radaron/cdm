@@ -191,9 +191,17 @@ services:
 - `TMDB_API_KEY` - Create your own key [here](https://www.themoviedb.org/settings/api).
 - `SECRET_KEY` is need session and credential encryption. It is a 32 url-safe base64-encoded string.
 
-### Wishlist worker
+### Worker
 
-The wishlist feature requires a second container running the Celery worker. Add `cdm-worker` alongside `cdm-server` in your compose file using the same image with a different command:
+The Celery worker runs these tasks:
+
+- Scans all wishlists every Friday at 03:00 UTC, downloads available items, and emails results to users.
+- Scans an individual user's wishlist on request.
+- Searches for and downloads individual wishlist items as part of a scan.
+- Revokes refresh sessions unused for over 90 days, checked daily at 04:00 UTC.
+  Inactivity is based on the last successful token refresh, falling back to the session's creation time.
+
+Run `cdm-worker` alongside `cdm-server` using the same image with a different command:
 
 ``` yaml
   cdm-worker:

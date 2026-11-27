@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [manifest]
@@ -309,7 +309,7 @@ requires-dist = [
 
 [[package]]
 name = "cdmserver"
-version = "3.6.1"
+version = "3.6.2"
 source = { virtual = "webapp" }
 dependencies = [
     { name = "aiohttp" },

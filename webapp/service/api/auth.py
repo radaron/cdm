@@ -23,6 +23,16 @@ router = APIRouter()
 ACCESS_TOKEN_EXPIRATION = timedelta(minutes=10)
 
 
+def _set_refresh_cookie(response: JSONResponse, token: str) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        max_age=USER_REFRESH_TOKEN_TTL_SECONDS,
+        samesite="lax",
+    )
+
+
 @router.post("/login/")
 async def login(request: Request, data: LoginData) -> JSONResponse:
     user = await load_user(data.email)
@@ -44,13 +54,7 @@ async def login(request: Request, data: LoginData) -> JSONResponse:
             "expires_in": int(ACCESS_TOKEN_EXPIRATION.total_seconds()),
         }
     )
-    response.set_cookie(
-        key=REFRESH_COOKIE_NAME,
-        value=refresh_token,
-        httponly=True,
-        max_age=USER_REFRESH_TOKEN_TTL_SECONDS,
-        samesite="lax",
-    )
+    _set_refresh_cookie(response, refresh_token)
     return response
 
 
@@ -91,10 +95,13 @@ async def refresh(request: Request) -> JSONResponse:
     access_token = manager.create_access_token(
         data={"sub": user.email}, expires=ACCESS_TOKEN_EXPIRATION
     )
-    return JSONResponse(
+    response = JSONResponse(
         {
             "access_token": access_token,
             "token_type": "bearer",
             "expires_in": int(ACCESS_TOKEN_EXPIRATION.total_seconds()),
         }
     )
+    if request.cookies.get(REFRESH_COOKIE_NAME) == token:
+        _set_refresh_cookie(response, token)
+    return response
