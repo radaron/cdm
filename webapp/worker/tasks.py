@@ -91,8 +91,6 @@ def _download(user: User, torrent_id: int, device: Device) -> None:
     )
 
     with SyncSession() as session:
-        # Merge into the current queue under a lock shared with the client API.
-        # The device loaded before the torrent search can contain a stale queue.
         dev = session.execute(
             select(Device).where(Device.id == device.id).with_for_update()
         ).scalar_one()
