@@ -90,14 +90,15 @@ def _download(user: User, torrent_id: int, device: Device) -> None:
         if setting_name == map_category_path(torrent["type"])
     )
 
-    existing_files = copy(device.file_list)
-    existing_files[torrent_id] = {
-        "file_path": file_path,
-        "downloading_path": download_path,
-    }
-
     with SyncSession() as session:
-        dev = session.get(Device, device.id)
+        dev = session.execute(
+            select(Device).where(Device.id == device.id).with_for_update()
+        ).scalar_one()
+        existing_files = copy(dev.file_list)
+        existing_files[str(torrent_id)] = {
+            "file_path": file_path,
+            "downloading_path": download_path,
+        }
         dev.file_list = existing_files
         session.commit()
 
@@ -168,7 +169,10 @@ def try_download_wishlist_item(item_id: int) -> dict | None:
             session.commit()
 
     logger.info(
-        "Wishlist item %d: '%s' downloaded to '%s'", item_id, title, device_name
+        "Wishlist item %d: '%s' queued for download to '%s'",
+        item_id,
+        title,
+        device_name,
     )
     return outcome
 
