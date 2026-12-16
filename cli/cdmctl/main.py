@@ -24,7 +24,7 @@ from .client import (  # CLI_USER_AGENT used for pre-auth requests
 app = typer.Typer(
     name="cdm",
     help="CDM Server CLI",
-    add_completion=False,
+    add_completion=True,
     rich_markup_mode="rich",
     pretty_exceptions_show_locals=False,
 )
