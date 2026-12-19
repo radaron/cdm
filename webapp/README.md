@@ -260,6 +260,11 @@ The included Compose configuration starts `cdm-mcp` alongside the webapp. Copy
 startup; MCP waits for the database and required tables. Deploy matching versions
 of the webapp, worker, and MCP image.
 
+MCP depends on MySQL and Redis and does not call the webapp API. Once the schema
+and user tokens are provisioned, MCP can start independently of the webapp.
+Devices still communicate with the webapp to report status and receive queued
+downloads and instructions; wishlist checks also require the worker.
+
 For an existing deployment using published images, add this service:
 
 ```yaml
@@ -272,8 +277,6 @@ For an existing deployment using published images, add this service:
       mysql:
         condition: service_healthy
       redis:
-        condition: service_started
-      cdm-server:
         condition: service_started
     env_file:
       - .env

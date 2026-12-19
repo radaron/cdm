@@ -59,6 +59,56 @@ SERVER_VERSION = tomllib.loads(
     (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
 )["project"]["version"]
 PositiveInt = Annotated[int, Field(gt=0)]
+UserId = Annotated[
+    PositiveInt, Field(description="CDM user ID from users_list.data.users[].id.")
+]
+DeviceId = Annotated[
+    PositiveInt,
+    Field(
+        description=(
+            "CDM device ID from devices_list.data.devices[].id; "
+            "you must have access to it."
+        )
+    ),
+]
+OptionalDeviceId = Annotated[
+    PositiveInt | None,
+    Field(
+        description=(
+            "CDM device ID from devices_list. If omitted, uses "
+            "the first accessible device. Specify it to select "
+            "the intended device."
+        )
+    ),
+]
+DeviceTorrentId = Annotated[
+    PositiveInt,
+    Field(
+        description=(
+            "Device-local torrent ID from "
+            "status_list.torrents[].id for the same device_id; "
+            "not an nCore search ID."
+        )
+    ),
+]
+PageNumber = Annotated[
+    PositiveInt,
+    Field(
+        description=(
+            "One-based page number. Defaults to 1; use the "
+            "returned totalPages to navigate."
+        )
+    ),
+]
+MetadataLanguage = Annotated[
+    str,
+    Field(
+        description=(
+            "TMDB metadata language, e.g. en, hu, or en-US. "
+            "Defaults to en; does not select torrent audio."
+        )
+    ),
+]
 READ = {"readOnlyHint": True, "destructiveHint": False}
 WRITE = {"readOnlyHint": False, "destructiveHint": False}
 DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
@@ -91,7 +141,7 @@ async def lifespan(server: FastMCP) -> AsyncIterator[dict]:
                 if attempt == 4:
                     raise RuntimeError(
                         "CDM database is unavailable or its schema is incomplete. "
-                        "Start the matching CDM webapp first."
+                        "Initialize the schema with the matching CDM webapp version."
                     ) from None
                 logger.warning("Waiting for CDM database and schema")
                 await asyncio.sleep(5)
@@ -206,25 +256,42 @@ async def whoami() -> dict:
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def update_profile(
-    name: str | None = None,
-    password: str | None = None,
-    ncore_user: str | None = None,
-    ncore_pass: str | None = None,
+    name: Annotated[
+        str | None,
+        Field(description="New CDM display name; omit to keep the current value."),
+    ] = None,
+    password: Annotated[
+        str | None,
+        Field(
+            description=(
+                "New nonempty CDM login password; omit to keep the current password."
+            )
+        ),
+    ] = None,
+    ncore_user: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Your nCore username; provide with ncore_pass. Set "
+                "both to empty strings to clear the override."
+            )
+        ),
+    ] = None,
+    ncore_pass: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Your nCore password; provide with ncore_user. Set "
+                "both to empty strings to clear the override."
+            )
+        ),
+    ] = None,
 ) -> dict:
     """Update your own CDM name, login password, or nCore download credentials.
 
     Omitted fields remain unchanged; provide at least one field. Set both ncore_user
     and ncore_pass together. Send both as empty strings to clear your override and
     use the server's nCore credentials for downloads.
-
-    Args:
-        name: New CDM display name; omit to keep the current value.
-        password: New nonempty CDM login password; omit to keep the current
-            password.
-        ncore_user: Your nCore username; provide with ncore_pass. Set both to
-            empty strings to clear the override.
-        ncore_pass: Your nCore password; provide with ncore_user. Set both to
-            empty strings to clear the override.
     """
     if all((value is None for value in (name, password, ncore_user, ncore_pass))):
         raise ToolError("Provide at least one profile field")
@@ -251,21 +318,26 @@ async def users_list() -> dict:
 
 @mcp.tool(annotations=WRITE)
 async def users_add(
-    email: str,
-    name: str,
-    password: str,
-    admin: bool = False,
+    email: Annotated[
+        str, Field(description="Unique login email address for the new CDM user.")
+    ],
+    name: Annotated[str, Field(description="Display name for the new CDM user.")],
+    password: Annotated[
+        str, Field(description="Initial CDM login password for the new user.")
+    ],
+    admin: Annotated[
+        bool,
+        Field(
+            description=(
+                "Whether to grant administrator privileges; defaults to false."
+            )
+        ),
+    ] = False,
 ) -> dict:
     """Create a CDM login account (administrator only).
 
     The email must be unique. admin defaults to false; true grants administrator
     privileges. Creation does not share existing devices with the new account.
-
-    Args:
-        email: Unique login email address for the new CDM user.
-        name: Display name for the new CDM user.
-        password: Initial CDM login password for the new user.
-        admin: Whether to grant administrator privileges; defaults to false.
     """
     return await invoke(
         users.register,
@@ -276,15 +348,12 @@ async def users_add(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def users_delete(
-    user_id: PositiveInt,
+    user_id: UserId,
 ) -> dict:
     """Delete another CDM user and revoke their MCP tokens (administrator only).
 
     Use a user ID from users_list. Devices shared only with that user are also removed
     from CDM. You cannot delete your own account.
-
-    Args:
-        user_id: CDM user ID from users_list.data.users[].id.
     """
     return await invoke(
         users.delete_user,
@@ -295,17 +364,15 @@ async def users_delete(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def users_passwd(
-    user_id: PositiveInt,
-    password: str,
+    user_id: UserId,
+    password: Annotated[
+        str, Field(description="New nonempty CDM login password for the selected user.")
+    ],
 ) -> dict:
     """Set a CDM user's login password (administrator only).
 
     Use a user ID from users_list. This changes their CDM password, not their nCore
     password. Non-administrators can change their own password with update_profile.
-
-    Args:
-        user_id: CDM user ID from users_list.data.users[].id.
-        password: New nonempty CDM login password for the selected user.
     """
     return await invoke(
         users.modify_user_by_id,
@@ -328,16 +395,20 @@ async def devices_list() -> dict:
 
 @mcp.tool(annotations=WRITE)
 async def devices_add(
-    name: str,
+    name: Annotated[
+        str,
+        Field(
+            description=(
+                "Unique device name used to identify the target in devices_list."
+            )
+        ),
+    ],
 ) -> dict:
     """Register a new CDM device owned by your account.
 
     The name must be unique. This creates a device record; it does not install or
     connect a torrent client. Use devices_list afterwards to find its ID and
     heartbeat status. Device client API tokens are not returned.
-
-    Args:
-        name: Unique device name used to identify the target in devices_list.
     """
     return await invoke(
         devices.add_device,
@@ -348,17 +419,13 @@ async def devices_add(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def devices_delete(
-    device_id: PositiveInt,
+    device_id: DeviceId,
 ) -> dict:
     """Delete an accessible device record and its CDM sharing configuration.
 
     Use a device ID from devices_list. This removes the device from CDM; it does not
     queue deletion of individual torrents or their files. Use status_delete for a
     specific torrent and its data.
-
-    Args:
-        device_id: CDM device ID from devices_list.data.devices[].id; you must
-            have access to it.
     """
     return await invoke(
         devices.delete_device,
@@ -396,8 +463,24 @@ async def search_results(
 
 @mcp.tool(annotations=READ)
 async def search(
-    pattern: str,
-    where: Literal["name", "leiras", "imdb", "cimke"] = "name",
+    pattern: Annotated[
+        str,
+        Field(
+            description=(
+                "Search text for the selected field; use an IMDb ID "
+                "such as tt1375666 when where is imdb."
+            )
+        ),
+    ],
+    where: Annotated[
+        Literal["name", "leiras", "imdb", "cimke"],
+        Field(
+            description=(
+                "Search field: name = release name, leiras = "
+                "description, imdb = IMDb ID, cimke = label/tag."
+            )
+        ),
+    ] = ("name"),
     category: Annotated[
         str,
         Field(
@@ -405,9 +488,15 @@ async def search(
             json_schema_extra={
                 "enum": [category.value for category in SearchParamType]
             },
+            description=(
+                "Exact nCore category value. all_own uses the default"
+                " selection; hd/hd_hun are movie categories and "
+                "hdser/hdser_hun are series categories. The _hun "
+                "suffix selects Hungarian releases."
+            ),
         ),
-    ] = "all_own",
-    page: PositiveInt = 1,
+    ] = ("all_own"),
+    page: PageNumber = 1,
 ) -> dict:
     """Search nCore releases by title, description, IMDb ID, or tag.
 
@@ -417,17 +506,6 @@ async def search(
 
     The available field lists accessible device IDs not currently reporting that
     tracker torrent. Check devices_list for device heartbeat status.
-
-    Args:
-        pattern: Search text for the selected field; use an IMDb ID such as
-            tt1375666 when where is imdb.
-        where: Search field: name = release name, leiras = description, imdb =
-            IMDb ID, cimke = label/tag.
-        category: Exact nCore category value. all_own uses the default
-            selection; hd/hd_hun are movie categories and hdser/hdser_hun are
-            series categories. The _hun suffix selects Hungarian releases.
-        page: One-based page number. Defaults to 1; use the returned totalPages
-            to navigate.
     """
     return await invoke(
         search_results, pattern=pattern, where=where, category=category, page=page
@@ -443,8 +521,16 @@ async def queue_download(
 
 @mcp.tool(annotations=WRITE)
 async def download(
-    torrent_id: PositiveInt,
-    device_id: PositiveInt,
+    torrent_id: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "nCore tracker torrent ID from search.torrents[].id; "
+                "not a TMDB ID, IMDb ID, or device-local status ID."
+            )
+        ),
+    ],
+    device_id: DeviceId,
 ) -> dict:
     """Queue an nCore search result for download on a selected CDM device.
 
@@ -452,12 +538,6 @@ async def download(
     IDs, and device-local status IDs are different identifiers. Success means
     queued for the device, not downloaded; use status_list on that device to
     inspect subsequent progress.
-
-    Args:
-        torrent_id: nCore tracker torrent ID from search.torrents[].id; not a
-            TMDB ID, IMDb ID, or device-local status ID.
-        device_id: CDM device ID from devices_list.data.devices[].id; you must
-            have access to it.
     """
     return await invoke(queue_download, torrent_id=torrent_id, device_id=device_id)
 
@@ -475,7 +555,7 @@ async def download_status(
 
 @mcp.tool(annotations=READ)
 async def status_list(
-    device_id: PositiveInt | None = None,
+    device_id: OptionalDeviceId = None,
 ) -> dict:
     """Read the latest cached torrent status for a device you can access.
 
@@ -488,10 +568,6 @@ async def status_list(
     devices, deviceId and deviceName are null. An empty torrent list can also mean
     no recent status was reported; it does not prove a queued download has
     completed.
-
-    Args:
-        device_id: CDM device ID from devices_list. If omitted, uses the first
-            accessible device. Specify it to select the intended device.
     """
     return await invoke(download_status, device_id=device_id)
 
@@ -520,20 +596,14 @@ async def send_instruction(
 
 @mcp.tool(annotations=WRITE)
 async def status_start(
-    torrent_id: PositiveInt,
-    device_id: PositiveInt | None = None,
+    torrent_id: DeviceTorrentId,
+    device_id: OptionalDeviceId = None,
 ) -> dict:
     """Queue a resume instruction for an existing torrent on a device.
 
     Use a device-local torrent ID from status_list for the same device. Success only
     acknowledges queueing; inspect status_list later for the device's reported
     state.
-
-    Args:
-        torrent_id: Device-local torrent ID from status_list.torrents[].id for
-            the same device_id; not an nCore search ID.
-        device_id: CDM device ID from devices_list. If omitted, uses the first
-            accessible device. Specify it to select the intended device.
     """
     return await invoke(
         send_instruction,
@@ -545,19 +615,13 @@ async def status_start(
 
 @mcp.tool(annotations=WRITE)
 async def status_stop(
-    torrent_id: PositiveInt,
-    device_id: PositiveInt | None = None,
+    torrent_id: DeviceTorrentId,
+    device_id: OptionalDeviceId = None,
 ) -> dict:
     """Queue a pause instruction for an existing torrent on a device.
 
     Use a device-local torrent ID from status_list for the same device. Pausing keeps
     the torrent and its data. Success only acknowledges queueing.
-
-    Args:
-        torrent_id: Device-local torrent ID from status_list.torrents[].id for
-            the same device_id; not an nCore search ID.
-        device_id: CDM device ID from devices_list. If omitted, uses the first
-            accessible device. Specify it to select the intended device.
     """
     return await invoke(
         send_instruction, instruction="stop", torrent_id=torrent_id, device_id=device_id
@@ -566,20 +630,14 @@ async def status_stop(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def status_delete(
-    torrent_id: PositiveInt,
-    device_id: PositiveInt | None = None,
+    torrent_id: DeviceTorrentId,
+    device_id: OptionalDeviceId = None,
 ) -> dict:
     """Queue removal of a torrent and its downloaded data from a device.
 
     This is destructive. Use the device-local torrent ID from status_list on the same
     device. Success only acknowledges queueing, not completed removal. Use
     status_stop to pause without deleting data.
-
-    Args:
-        torrent_id: Device-local torrent ID from status_list.torrents[].id for
-            the same device_id; not an nCore search ID.
-        device_id: CDM device ID from devices_list. If omitted, uses the first
-            accessible device. Specify it to select the intended device.
     """
     return await invoke(
         send_instruction,
@@ -591,7 +649,7 @@ async def status_delete(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def status_clean(
-    device_id: PositiveInt | None = None,
+    device_id: OptionalDeviceId = None,
 ) -> dict:
     """Queue cleanup of unreferenced files and directories in device download paths.
 
@@ -599,10 +657,6 @@ async def status_clean(
     Paths referenced by the torrent client's current torrent list are protected. It
     is not a request to pause or delete one torrent. Success only acknowledges
     queueing for the selected device.
-
-    Args:
-        device_id: CDM device ID from devices_list. If omitted, uses the first
-            accessible device. Specify it to select the intended device.
     """
     return await invoke(send_instruction, instruction="clean", device_id=device_id)
 
@@ -614,9 +668,17 @@ async def tmdb_results(pattern: str, page: int, language: str) -> dict:
 
 @mcp.tool(annotations=READ)
 async def tmdb_search(
-    pattern: str,
-    page: PositiveInt = 1,
-    language: str = "en",
+    pattern: Annotated[
+        str,
+        Field(
+            description=(
+                "Movie or series title; use returned year and "
+                "mediaType to disambiguate matches."
+            )
+        ),
+    ],
+    page: PageNumber = 1,
+    language: MetadataLanguage = "en",
 ) -> dict:
     """Search TMDB to identify a movie or series by title and year.
 
@@ -627,31 +689,19 @@ async def tmdb_search(
 
     Use a non-null imdbId with search(where="imdb") to find nCore releases. A tmdbId is
     not an nCore torrent ID. This tool does not queue downloads.
-
-    Args:
-        pattern: Movie or series title; use returned year and mediaType to
-            disambiguate matches.
-        page: One-based page number. Defaults to 1; use the returned totalPages
-            to navigate.
-        language: TMDB metadata language, e.g. en, hu, or en-US. Defaults to en;
-            does not select torrent audio.
     """
     return await invoke(tmdb_results, pattern=pattern, page=page, language=language)
 
 
 @mcp.tool(annotations=READ)
 async def tmdb_popular(
-    language: str = "en",
+    language: MetadataLanguage = "en",
 ) -> dict:
     """Browse weekly trending TMDB movies and series, grouped as movies and tvs.
 
     language controls metadata text, not torrent audio or quality. Results include
     optional imdbId values that can be used with search(where="imdb") to find nCore
     releases. No download is queued.
-
-    Args:
-        language: TMDB metadata language, e.g. en, hu, or en-US. Defaults to en;
-            does not select torrent audio.
     """
     return await invoke(tmdb.popular_media, language=language)
 
@@ -689,10 +739,28 @@ async def wishlist_types() -> dict:
 
 @mcp.tool(annotations=WRITE)
 async def wishlist_add(
-    imdb_id: str,
-    device_id: PositiveInt,
+    imdb_id: Annotated[
+        str,
+        Field(
+            description=(
+                "IMDb title ID such as tt1375666, available as imdbId"
+                " in TMDB results; not a numeric tmdbId or torrent "
+                "ID."
+            )
+        ),
+    ],
+    device_id: DeviceId,
     torrent_type: Annotated[
-        str, Field(examples=["hd_hun"], json_schema_extra={"enum": MOVIE_TORRENT_TYPES})
+        str,
+        Field(
+            examples=["hd_hun"],
+            json_schema_extra={"enum": MOVIE_TORRENT_TYPES},
+            description=(
+                "Exact value returned by wishlist_types.types, such "
+                "as hd_hun. Selects the desired nCore movie "
+                "quality/language category."
+            ),
+        ),
     ],
 ) -> dict:
     """Add a movie wishlist entry and queue an immediate availability check.
@@ -704,14 +772,6 @@ async def wishlist_add(
 
     Success means the entry was saved and its check was queued. It does not mean a
     release was found or downloaded. Background checks require the Celery worker.
-
-    Args:
-        imdb_id: IMDb title ID such as tt1375666, available as imdbId in TMDB
-            results; not a numeric tmdbId or torrent ID.
-        device_id: CDM device ID from devices_list.data.devices[].id; you must
-            have access to it.
-        torrent_type: Exact value returned by wishlist_types.types, such as
-            hd_hun. Selects the desired nCore movie quality/language category.
     """
     return await invoke(
         wishlist.add_wishlist_item,
@@ -735,17 +795,21 @@ async def wishlist_start() -> dict:
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def wishlist_delete(
-    item_id: PositiveInt,
+    item_id: Annotated[
+        PositiveInt,
+        Field(
+            description=(
+                "Wishlist entry ID from wishlist_list.items[].id; not"
+                " a movie, torrent, or device ID."
+            )
+        ),
+    ],
 ) -> dict:
     """Remove one pending entry from your own wishlist.
 
     Use the entry ID from wishlist_list. This removes future checks for that entry; it
     does not cancel an in-progress check or delete a torrent already queued on a
     device.
-
-    Args:
-        item_id: Wishlist entry ID from wishlist_list.items[].id; not a movie,
-            torrent, or device ID.
     """
     return await invoke(
         wishlist.delete_wishlist_item, item_id=item_id, message="Removed from wishlist"
