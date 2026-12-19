@@ -168,5 +168,7 @@
   "MCP_TOKENS_EMPTY": "No MCP tokens yet.",
   "MCP_TOKENS_LOADING": "Loading MCP tokens",
   "MCP_TOKENS_RETRY": "Retry",
-  "MCP_TOKEN_ERROR": "Could not complete the token operation. Refresh the list before trying again."
+  "MCP_TOKEN_ERROR": "Could not complete the token operation. Refresh the list before trying again.",
+  "MCP_TOKEN_COUNT_one": "{{count}} token",
+  "MCP_TOKEN_COUNT_other": "{{count}} tokens"
 }

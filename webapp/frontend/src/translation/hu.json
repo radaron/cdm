@@ -168,5 +168,7 @@
   "MCP_TOKENS_EMPTY": "Még nincsenek MCP tokenek.",
   "MCP_TOKENS_LOADING": "MCP tokenek betöltése",
   "MCP_TOKENS_RETRY": "Újra",
-  "MCP_TOKEN_ERROR": "A tokenművelet nem sikerült. Újrapróbálkozás előtt frissítse a listát."
+  "MCP_TOKEN_ERROR": "A tokenművelet nem sikerült. Újrapróbálkozás előtt frissítse a listát.",
+  "MCP_TOKEN_COUNT_one": "{{count}} token",
+  "MCP_TOKEN_COUNT_other": "{{count}} token"
 }

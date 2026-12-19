@@ -10,6 +10,7 @@ import {
   searchResults,
   movies,
   sessions,
+  mcpTokens,
   wishlist,
 } from './fixtures.mjs'
 
@@ -39,6 +40,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(now))
   await page.addInitScript(() => localStorage.setItem('language', 'en'))
   let activeSessions = structuredClone(sessions)
+  let activeMcpTokens = structuredClone(mcpTokens)
 
   // Catch every request: API drift or an external dependency must fail the run.
   await page.route('**/*', async (route) => {
@@ -64,8 +66,29 @@ test.beforeEach(async ({ page }) => {
       json = { access_token: 'example-access-token' }
     else if (path === '/api/users/me/' && method === 'GET') json = me
     else if (path === '/api/users/me/mcp-tokens/' && method === 'GET')
-      json = { data: [] }
-    else if (path === '/api/users/' && method === 'GET')
+      json = { data: activeMcpTokens }
+    else if (path === '/api/users/me/mcp-tokens/' && method === 'POST') {
+      const created = {
+        id: 3,
+        name: request.postDataJSON().name,
+        prefix: 'cdm_mcp_example3',
+        createdAt: now,
+        lastUsedAt: null,
+      }
+      activeMcpTokens.unshift(created)
+      return route.fulfill({
+        status: 201,
+        json: { ...created, token: 'example-mcp-token-shown-once' },
+      })
+    } else if (
+      /^\/api\/users\/me\/mcp-tokens\/\d+\/$/.test(path) &&
+      method === 'DELETE'
+    ) {
+      activeMcpTokens = activeMcpTokens.filter(
+        (token) => token.id !== Number(path.split('/')[5])
+      )
+      json = { message: 'Token revoked' }
+    } else if (path === '/api/users/' && method === 'GET')
       json = { data: { users } }
     else if (path === '/api/users/1/' && method === 'PATCH')
       json = { message: 'Password updated' }
@@ -160,10 +183,35 @@ test('status and download filtering', async ({ page }) => {
 })
 
 test('settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1464, height: 1320 })
   await page.goto('/manage/settings')
   await expect(page.locator('input[value="user@example.com"]')).toBeVisible()
   await expect(page.locator('input[value="example-user"]')).toBeVisible()
+  await expect(
+    page.getByRole('table', { name: 'MCP access tokens' })
+  ).toBeVisible()
   await capture(page, 'settings.png')
+  await page
+    .getByRole('textbox', { name: 'Token name', exact: true })
+    .fill('Laptop assistant')
+  await page.getByRole('button', { name: 'Generate', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Bearer token')).toHaveValue(
+    'example-mcp-token-shown-once'
+  )
+  await dialog.getByRole('button', { name: 'Copy token' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('example-mcp-token-shown-once')
+  await dialog.getByRole('button', { name: 'Hide token' }).click()
+  await expect(dialog).not.toBeVisible()
+  page.once('dialog', (confirmation) => confirmation.accept())
+  await page
+    .getByRole('button', { name: 'Revoke Laptop assistant', exact: true })
+    .click()
+  await expect(page.getByRole('row', { name: /Laptop assistant/ })).toHaveCount(
+    0
+  )
 })
 
 test('devices, token copy and settings dialog', async ({ page }) => {

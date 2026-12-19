@@ -253,7 +253,7 @@ export const Settings = () => {
         </Button>
       </Box>
       <Divider sx={{ my: 3 }} />
-      <McpTokens />
+      <McpTokens userInfo={userInfo} />
     </Box>
   )
 }

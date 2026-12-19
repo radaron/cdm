@@ -1,16 +1,39 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import ContentCopyIcon from '@mui/icons-material/ContentCopy'
+import DeleteIcon from '@mui/icons-material/Delete'
 import {
-  Alert,
+  Avatar,
   Box,
   Button,
+  Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  Paper,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../../api'
 import { manageContext } from '../Manage'
+import { UserInfo } from '../types'
+import {
+  copyTextToClipboard,
+  formatDateTime,
+  formatRelativeTime,
+} from '../../util'
 
 interface McpToken {
   id: number
@@ -26,7 +49,11 @@ interface GeneratedToken extends McpToken {
 
 const TOKEN_URL = '/api/users/me/mcp-tokens/'
 
-export const McpTokens = () => {
+interface McpTokensProps {
+  userInfo: Pick<UserInfo, 'name' | 'email'>
+}
+
+export const McpTokens = ({ userInfo }: McpTokensProps) => {
   const { t, i18n } = useTranslation()
   const context = useContext(manageContext)
   const [tokens, setTokens] = useState<McpToken[]>([])
@@ -35,6 +62,7 @@ export const McpTokens = () => {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [revokingId, setRevokingId] = useState<number | null>(null)
   const pending = useRef(false)
 
   const loadTokens = useCallback(async () => {
@@ -99,6 +127,7 @@ export const McpTokens = () => {
       return
     pending.current = true
     setBusy(true)
+    setRevokingId(token.id)
     try {
       const response = await apiFetch(`${TOKEN_URL}${token.id}/`, {
         method: 'DELETE',
@@ -115,13 +144,14 @@ export const McpTokens = () => {
     } finally {
       pending.current = false
       setBusy(false)
+      setRevokingId(null)
     }
   }
 
   const copy = async () => {
     if (!generated) return
     try {
-      await navigator.clipboard.writeText(generated.token)
+      await copyTextToClipboard(generated.token)
       context?.setToastData({ message: t('MCP_TOKEN_COPIED'), type: 'success' })
     } catch {
       context?.setToastData({
@@ -131,108 +161,243 @@ export const McpTokens = () => {
     }
   }
 
-  const formatDate = (value: string) =>
-    new Date(value).toLocaleString(i18n.language)
+  const initials =
+    userInfo.name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('') || userInfo.email.charAt(0).toUpperCase()
+
+  const renderTimeCell = (value: string | null) => (
+    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+      {value ? (
+        <>
+          <Typography variant="body2">
+            {formatDateTime(value, i18n.language)}
+          </Typography>
+          <Typography
+            variant="caption"
+            sx={{ color: 'text.secondary', display: 'block' }}
+          >
+            {formatRelativeTime(value, i18n.language)}
+          </Typography>
+        </>
+      ) : (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t('MCP_TOKEN_NEVER_USED')}
+        </Typography>
+      )}
+    </TableCell>
+  )
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 600, margin: '0 auto' }}>
-      <Typography variant="h6" component="h2">
+    <Box sx={{ maxWidth: { sm: '1000px' }, mx: 'auto', width: '100%' }}>
+      <Typography
+        variant="h6"
+        component="h2"
+        sx={{ mb: 2, textAlign: 'center' }}
+      >
         {t('MCP_TOKENS_TITLE')}
       </Typography>
-      <Typography variant="body2">{t('MCP_TOKENS_DESCRIPTION')}</Typography>
-      <Alert severity="info">{t('MCP_TOKENS_PERMISSIONS')}</Alert>
       <Box
         component="form"
         onSubmit={generate}
-        sx={{ display: 'flex', gap: 1 }}
+        sx={{ display: 'grid', maxWidth: 400, mx: 'auto', gap: 1, mb: 3 }}
       >
-        <TextField
-          label={t('MCP_TOKEN_NAME')}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          slotProps={{ htmlInput: { maxLength: 100 } }}
-          disabled={busy || loading}
-          required
-          fullWidth
-        />
+        <Typography
+          variant="body2"
+          sx={{ color: 'text.secondary', textAlign: 'center', mb: 1 }}
+        >
+          {t('MCP_TOKENS_DESCRIPTION')}
+        </Typography>
+        <FormControl>
+          <TextField
+            type="text"
+            placeholder={t('MCP_TOKEN_NAME')}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            slotProps={{
+              htmlInput: { maxLength: 100, 'aria-label': t('MCP_TOKEN_NAME') },
+            }}
+            disabled={busy || loading}
+            required
+          />
+        </FormControl>
         <Button
           type="submit"
           variant="contained"
           disabled={busy || loading || !name.trim()}
         >
-          {t('MCP_TOKEN_GENERATE')}
+          {busy && revokingId === null ? (
+            <CircularProgress size={20} color="inherit" />
+          ) : (
+            t('MCP_TOKEN_GENERATE')
+          )}
         </Button>
-      </Box>
-      {generated && (
-        <Stack spacing={1}>
-          <Alert severity="warning">{t('MCP_TOKEN_SHOWN_ONCE')}</Alert>
-          <TextField
-            label={t('MCP_TOKEN_VALUE')}
-            value={generated.token}
-            slotProps={{ input: { readOnly: true } }}
-            fullWidth
-          />
-          <Stack direction="row" spacing={1}>
-            <Button onClick={copy}>{t('MCP_TOKEN_COPY')}</Button>
-            <Button onClick={() => setGenerated(null)}>
-              {t('MCP_TOKEN_DISMISS')}
-            </Button>
-          </Stack>
-        </Stack>
-      )}
-      {loading ? (
-        <CircularProgress size={24} aria-label={t('MCP_TOKENS_LOADING')} />
-      ) : loadError ? (
-        <Alert
-          severity="error"
-          action={<Button onClick={loadTokens}>{t('MCP_TOKENS_RETRY')}</Button>}
+        <Typography
+          variant="caption"
+          sx={{ color: 'text.secondary', textAlign: 'center' }}
         >
-          {t('MCP_TOKEN_ERROR')}
-        </Alert>
+          {t('MCP_TOKENS_PERMISSIONS')}
+        </Typography>
+      </Box>
+
+      {loading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+          <CircularProgress aria-label={t('MCP_TOKENS_LOADING')} />
+        </Box>
+      ) : loadError ? (
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: 2,
+            flexWrap: 'wrap',
+            borderRadius: 1,
+            boxShadow: 1,
+            p: 2,
+            backgroundColor: 'background.paper',
+          }}
+        >
+          <Typography role="alert" sx={{ color: 'text.secondary' }}>
+            {t('MCP_TOKEN_ERROR')}
+          </Typography>
+          <Button onClick={loadTokens}>{t('MCP_TOKENS_RETRY')}</Button>
+        </Box>
       ) : tokens.length === 0 ? (
-        <Typography variant="body2">{t('MCP_TOKENS_EMPTY')}</Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'center',
+            borderRadius: 1,
+            boxShadow: 1,
+            p: 2,
+            backgroundColor: 'background.paper',
+          }}
+        >
+          <Typography sx={{ color: 'text.secondary' }}>
+            {t('MCP_TOKENS_EMPTY')}
+          </Typography>
+        </Box>
       ) : (
-        tokens.map((token) => (
-          <Box
-            key={token.id}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              borderTop: 1,
-              borderColor: 'divider',
-              pt: 2,
-            }}
+        <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ px: 2, py: 1.5, alignItems: 'center' }}
           >
-            <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-              <Typography>{token.name}</Typography>
-              <Typography variant="body2" color="text.secondary">
-                {token.prefix}…
+            <Avatar sx={{ width: 36, height: 36, fontSize: '14px' }}>
+              {initials}
+            </Avatar>
+            <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+              <Typography variant="subtitle2" noWrap>
+                {userInfo.name}
               </Typography>
-              <Typography variant="body2">
-                {t('MCP_TOKEN_CREATED_AT', {
-                  date: formatDate(token.createdAt),
-                })}
-              </Typography>
-              <Typography variant="body2">
-                {t('MCP_TOKEN_LAST_USED', {
-                  date: token.lastUsedAt
-                    ? formatDate(token.lastUsedAt)
-                    : t('MCP_TOKEN_NEVER_USED'),
-                })}
+              <Typography
+                variant="caption"
+                noWrap
+                sx={{ color: 'text.secondary', display: 'block' }}
+              >
+                {userInfo.email}
               </Typography>
             </Box>
-            <Button
-              color="error"
-              disabled={busy}
-              onClick={() => revoke(token)}
-              aria-label={t('MCP_TOKEN_REVOKE_NAMED', { name: token.name })}
-            >
-              {t('MCP_TOKEN_REVOKE')}
-            </Button>
-          </Box>
-        ))
+            <Chip
+              size="small"
+              label={t('MCP_TOKEN_COUNT', { count: tokens.length })}
+            />
+          </Stack>
+          <TableContainer>
+            <Table size="small" aria-label={t('MCP_TOKENS_TITLE')}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t('MCP_TOKEN_NAME')}</TableCell>
+                  <TableCell>{t('TOKEN_TITLE')}</TableCell>
+                  <TableCell>{t('SESSION_CREATED')}</TableCell>
+                  <TableCell>{t('SESSION_LAST_USED')}</TableCell>
+                  <TableCell align="right" />
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {tokens.map((token) => (
+                  <TableRow key={token.id} hover>
+                    <TableCell
+                      component="th"
+                      scope="row"
+                      sx={{ minWidth: 120, overflowWrap: 'anywhere' }}
+                    >
+                      {token.name}
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={`${token.prefix}…`}
+                        size="small"
+                        variant="outlined"
+                        sx={{ fontFamily: 'monospace', fontSize: '11px' }}
+                      />
+                    </TableCell>
+                    {renderTimeCell(token.createdAt)}
+                    {renderTimeCell(token.lastUsedAt)}
+                    <TableCell align="right">
+                      <IconButton
+                        size="small"
+                        disabled={busy}
+                        onClick={() => revoke(token)}
+                        aria-label={t('MCP_TOKEN_REVOKE_NAMED', {
+                          name: token.name,
+                        })}
+                      >
+                        {revokingId === token.id ? (
+                          <CircularProgress size={16} />
+                        ) : (
+                          <DeleteIcon fontSize="small" color="error" />
+                        )}
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
       )}
-    </Stack>
+
+      <Dialog
+        open={generated !== null}
+        onClose={() => setGenerated(null)}
+        fullWidth
+        maxWidth="sm"
+        aria-labelledby="mcp-generated-token-title"
+      >
+        <DialogTitle id="mcp-generated-token-title">
+          {t('MCP_TOKEN_CREATED')}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t('MCP_TOKEN_SHOWN_ONCE')}</DialogContentText>
+          <TextField
+            label={t('MCP_TOKEN_VALUE')}
+            value={generated?.token ?? ''}
+            multiline
+            minRows={2}
+            slotProps={{ input: { readOnly: true } }}
+            fullWidth
+            sx={{ mt: 2, '& .MuiInputBase-input': { fontFamily: 'monospace' } }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setGenerated(null)}>
+            {t('MCP_TOKEN_DISMISS')}
+          </Button>
+          <Button
+            onClick={copy}
+            variant="contained"
+            startIcon={<ContentCopyIcon />}
+          >
+            {t('MCP_TOKEN_COPY')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
   )
 }

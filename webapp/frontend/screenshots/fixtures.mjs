@@ -132,3 +132,20 @@ export const wishlist = [
     createdAt: '2026-11-25T15:30:00Z',
   },
 ]
+
+export const mcpTokens = [
+  {
+    id: 1,
+    name: 'Desktop assistant',
+    prefix: 'cdm_mcp_example1',
+    createdAt: '2026-11-26T09:00:00Z',
+    lastUsedAt: '2026-11-27T11:55:00Z',
+  },
+  {
+    id: 2,
+    name: 'Home assistant',
+    prefix: 'cdm_mcp_example2',
+    createdAt: '2026-11-25T10:00:00Z',
+    lastUsedAt: null,
+  },
+]
