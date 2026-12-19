@@ -114,6 +114,7 @@ sequenceDiagram
 ### Settings
 - Users can change their own login password.
 - Users can set or delete their own Ncore credentials, which are then used for their downloads instead of the server defaults.
+- Users can create named MCP bearer tokens, copy them once, and revoke them individually.
 
 ### Devices
 - Support for multiple devices.
@@ -229,3 +230,116 @@ Additional environment variables for the worker (optional — email is silently 
 | `SMTP_TOKEN` | SMTP password / app token |
 | `SMTP_HOST` | SMTP server hostname (default: `smtp.protonmail.ch`) |
 | `SMTP_PORT` | SMTP port (default: `587`) |
+
+## MCP server
+
+The FastMCP server exposes the CLI's application features over Streamable HTTP at
+`http://localhost:8001/mcp`. It runs in a separate container using the same backend
+image as the webapp and worker. It accesses the database, Redis, nCore, and TMDB
+through shared backend services, including their user and device permission checks.
+
+The included Compose configuration starts `cdm-mcp` alongside the webapp. Copy
+`.env.example` to `.env`, configure it for your installation, then use
+`make docker-compose` from this directory. The webapp creates the token table on
+startup; MCP waits for the database and required tables. Deploy matching versions
+of the webapp, worker, and MCP image.
+
+For an existing deployment using published images, add this service:
+
+```yaml
+  cdm-mcp:
+    image: ghcr.io/radaron/cdmserver:latest
+    command: python -m service.mcp_server
+    ports:
+      - "8001:8001"
+    depends_on:
+      - mysql
+      - redis
+      - cdm-server
+    env_file:
+      - .env
+    volumes:
+      - torrent-files:/torrents
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+```
+
+Use the **same torrent volume and mount path** as the webapp and worker. Downloads
+queued through MCP write `.torrent` files there for the webapp to serve to devices.
+MCP needs the `DB_*`, `REDIS_*`, `NCORE_*`, `TMDB_API_KEY`, and `SECRET_KEY` settings.
+`SECRET_KEY` must match the webapp to decrypt users' saved nCore credentials.
+`TORRENT_DIR` defaults to `/torrents`. MCP does not require `ADMIN_EMAIL`,
+`ADMIN_PASSWORD`, SMTP settings, or `ALLOWED_ORIGINS`, and never initializes or resets
+an administrator account.
+
+### Connect a client
+
+1. Sign in to CDM and open **Settings → MCP access tokens**.
+2. Enter a recognizable name and select **Generate**.
+3. Copy the token immediately. Its plaintext is displayed only once.
+4. Configure your MCP client with the server URL and the authorization header:
+
+```json
+{
+  "mcpServers": {
+    "cdm": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-token>"
+      }
+    }
+  }
+}
+```
+
+The example is for clients supporting HTTP URLs and custom headers; their exact
+configuration format may vary. Configure your HTTPS reverse proxy to forward
+`/mcp` to port `8001`, preserve authorization headers, and support streaming
+responses. `/health` is an unauthenticated process health endpoint. Interactive
+OAuth login and OAuth discovery are not provided.
+
+Tokens act with their owner's current permissions, including admin operations.
+Multiple tokens may be active, and they remain valid until revoked in Settings.
+Revocation and user deletion block subsequent tool calls, including calls over an
+established connection. An operation already in progress may finish. Tokens are
+stored as SHA-256 digests and cannot be retrieved again. Existing browser/CLI login
+tokens and device API keys are not accepted as MCP credentials.
+
+### Available tools
+
+| Area | Tools |
+|---|---|
+| Profile | `whoami`, `update_profile` |
+| Users (admin) | `users_list`, `users_add`, `users_delete`, `users_passwd` |
+| Devices | `devices_list`, `devices_add`, `devices_delete`, `devices_token` |
+| Torrents | `search`, `download` |
+| Download status | `status_list`, `status_start`, `status_stop`, `status_delete`, `status_clean` |
+| TMDB | `tmdb_search`, `tmdb_popular` |
+| Wishlist | `wishlist_list`, `wishlist_types`, `wishlist_add`, `wishlist_delete`, `wishlist_start` |
+
+Tools return structured JSON. Status operations default to the first accessible
+device if `device_id` is omitted, matching the CLI. Download and control operations
+are queued for devices; wishlist availability checks require the Celery worker.
+Client bearer-token configuration replaces CLI login/logout, and MCP server
+metadata reports the backend version.
+
+### Development commands
+
+From the repository root:
+
+```sh
+make reqs
+make start-mcp
+make build-mcp
+make check-compose CDM_ENV_FILE=.env.example
+```
+
+`make start-mcp` loads `webapp/.env` and listens on port `8001`; the database schema
+must already be initialized by the webapp. `make build-mcp` builds the frontend and
+the shared backend image, tagged `cdmserver:local`. Set its container command to
+`python -m service.mcp_server` to run MCP. The existing server publishing workflow
+includes MCP in the published `cdmserver` image. `CDM_ENV_FILE` lets Compose use an
+alternative environment file; normal deployments default to `.env`.

@@ -26,7 +26,7 @@ services:
       - mysql
       - redis
     env_file:
-      - .env
+      - ${CDM_ENV_FILE:-.env}
     volumes:
       - torrent-files:/torrents
   cdm-worker:
@@ -42,7 +42,30 @@ services:
       - mysql
       - redis
     env_file:
-      - .env
+      - ${CDM_ENV_FILE:-.env}
+    volumes:
+      - torrent-files:/torrents
+
+  cdm-mcp:
+    build:
+      context: ..
+      dockerfile: webapp/Dockerfile
+    platform: linux/amd64
+    container_name: cdm-mcp
+    command: python -m service.mcp_server
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    ports:
+      - "8001:8001"
+    depends_on:
+      - mysql
+      - redis
+      - cdm-server
+    env_file:
+      - ${CDM_ENV_FILE:-.env}
     volumes:
       - torrent-files:/torrents
 

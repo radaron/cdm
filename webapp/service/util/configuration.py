@@ -14,19 +14,21 @@ class Settings(BaseSettings):
     redis_host: str
     redis_port: str
 
-    admin_email: str
-    admin_password: str
-
     tmdb_api_key: str
     secret_key: str
 
-    allowed_origins: str
     smtp_from: str = ""
     smtp_token: str = ""
     smtp_host: str = ""
     smtp_port: int = 0
 
     torrent_dir: str = "/torrents"
+
+
+class WebSettings(Settings):
+    admin_email: str
+    admin_password: str
+    allowed_origins: str
 
     @property
     def allowed_origins_list(self) -> list[str]:

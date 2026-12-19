@@ -1,26 +1,18 @@
-from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
+from service.core import users_service as operations
 from service.models.api import (
-    MeData,
     ModifyMyData,
     ModifyUserData,
     NewUserData,
-    UserData,
 )
 from service.models.database import (
     AsyncSession,
-    Device,
     User,
     get_session,
-    user_device_association,
 )
-from service.util.auth import Hasher, manager
-from service.util.configuration import settings
-from service.util.logger import logger
+from service.util.auth import manager
 
 router = APIRouter()
 
@@ -31,41 +23,16 @@ async def register(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(manager),
 ) -> JSONResponse:
-    if not user.is_admin:
-        return JSONResponse({"message": "Forbidden"}, status_code=403)
-    try:
-        new_user = User(
-            email=data.email,
-            password=Hasher.get_password_hash(data.password),
-            is_admin=data.is_admin,
-            name=data.name,
-        )
-        session.add(new_user)
-        await session.commit()
-    except Exception as e:
-        logger.error(e)
-        return JSONResponse({"message": "User creation failed"}, status_code=400)
-    return JSONResponse({"message": "User created successfully"})
+    return JSONResponse(
+        await operations.register(data=data, session=session, user=user)
+    )
 
 
 @router.get("/")
 async def get_users(
     session: AsyncSession = Depends(get_session), user: User = Depends(manager)
 ) -> JSONResponse:
-    if not user.is_admin:
-        return JSONResponse({"message": "Forbidden"}, status_code=403)
-    user_objects = await session.execute(select(User))
-    user_objects = user_objects.scalars().all()
-    return JSONResponse(
-        {
-            "data": {
-                "users": [
-                    UserData(id=u.id, email=u.email, name=u.name).model_dump()
-                    for u in user_objects
-                ]
-            }
-        }
-    )
+    return JSONResponse(await operations.get_users(session=session, user=user))
 
 
 @router.delete("/{user_id:int}/")
@@ -74,35 +41,9 @@ async def delete_user(
     user: User = Depends(manager),
     user_id: int | None = None,
 ) -> JSONResponse:
-    if not user.is_admin:
-        return JSONResponse({"message": "Forbidden"}, status_code=403)
-
-    if user_id == user.id:
-        return JSONResponse({"message": "Cannot delete yourself"}, status_code=400)
-
-    result = await session.execute(select(User).where(User.id == user_id))
-    user_object = result.scalars().first()
-
-    if user_object is None:
-        return JSONResponse({"message": "User not found"}, status_code=404)
-
-    result = await session.execute(
-        select(Device)
-        .join(user_device_association)
-        .where(user_device_association.c.user_id == user_object.id)
-        # Lazyload is buggy in async mode
-        # See: https://stackoverflow.com/questions/68195361/how-to-properly-handle-many-to-many-in-async-sqlalchemy
-        .options(selectinload(Device.users))
+    return JSONResponse(
+        await operations.delete_user(session=session, user=user, user_id=user_id)
     )
-    devices = result.scalars().all()
-    for device in devices:
-        if len(device.users) == 1:
-            await session.delete(device)
-
-    await session.delete(user_object)
-    await session.commit()
-
-    return JSONResponse({"message": f"User {user_id} deleted successfully"})
 
 
 @router.patch("/{user_id:int}/")
@@ -112,23 +53,10 @@ async def modify_user_by_id(
     user: User = Depends(manager),
     user_id: int | None = None,
 ) -> JSONResponse:
-    if not user.is_admin:
-        return JSONResponse({"message": "Forbidden"}, status_code=403)
-
-    result = await session.execute(select(User).where(User.id == user_id))
-    user_object = result.scalars().first()
-
-    if user_object is None:
-        return JSONResponse({"message": "User not found"}, status_code=404)
-
-    if len(data.password) == 0:
-        return JSONResponse({"message": "Password cannot be empty"}, status_code=400)
-
-    user_object.password = Hasher.get_password_hash(data.password)
-    await session.commit()
-
     return JSONResponse(
-        {"message": f"User {user_id} password updated successfully"}, status_code=200
+        await operations.modify_user_by_id(
+            data=data, session=session, user=user, user_id=user_id
+        )
     )
 
 
@@ -138,37 +66,11 @@ async def modify_user(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(manager),
 ) -> JSONResponse:
-    result = await session.execute(select(User).where(User.id == user.id))
-    user_object = result.scalars().first()
-
-    if user_object is None:
-        return JSONResponse({"message": "Forbidden"}, status_code=403)
-    if isinstance(data.ncore_user, str) and isinstance(data.ncore_pass, str):
-        cipher_suite = Fernet(settings.secret_key)
-        user_object.ncore_user = data.ncore_user
-        user_object.ncore_pass = (
-            cipher_suite.encrypt(data.ncore_pass.encode("utf-8"))
-            if data.ncore_pass
-            else ""
-        )
-    if isinstance(data.password, str) and len(data.password) > 0:
-        user_object.password = Hasher.get_password_hash(data.password)
-
-    await session.commit()
     return JSONResponse(
-        {"message": f"User {user.id} updated successfully"}, status_code=200
+        await operations.modify_user(data=data, session=session, user=user)
     )
 
 
 @router.get("/me/")
 def get_user(user: User = Depends(manager)) -> JSONResponse:
-    return JSONResponse(
-        MeData(
-            email=user.email,
-            is_admin=user.is_admin,
-            name=user.name,
-            ncore_user=user.ncore_user,
-            is_ncore_credential_set=bool(user.ncore_user and user.ncore_pass),
-        ).model_dump(),
-        status_code=200,
-    )
+    return JSONResponse(operations.get_user(user=user))

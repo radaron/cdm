@@ -63,6 +63,8 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/auth/refresh/' && method === 'POST')
       json = { access_token: 'example-access-token' }
     else if (path === '/api/users/me/' && method === 'GET') json = me
+    else if (path === '/api/users/me/mcp-tokens/' && method === 'GET')
+      json = { data: [] }
     else if (path === '/api/users/' && method === 'GET')
       json = { data: { users } }
     else if (path === '/api/users/1/' && method === 'PATCH')
