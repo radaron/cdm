@@ -155,6 +155,13 @@ mcp = FastMCP(
     version=SERVER_VERSION,
     instructions=(
         "Manage CDM using the authenticated user's permissions. "
+        "For title-based requests, search TMDB first and identify the correct "
+        "movie or series using its title, year, and mediaType. Read the result's "
+        "imdbId and pass it to the nCore search tool as pattern with where='imdb'. "
+        "Never substitute the numeric tmdbId for an IMDb ID. "
+        "Default the nCore category and wishlist torrent_type to hd_hun "
+        "(Hungarian HD) unless the user requests a different format, quality, "
+        "or release language. Preserve explicit user preferences. "
         "Use devices_list to select device IDs. nCore IDs from search are for "
         "download; device-local IDs from status_list are for torrent controls. "
         "Downloads, torrent controls, and wishlist scans are queued operations; "
@@ -480,22 +487,24 @@ async def search(
                 "description, imdb = IMDb ID, cimke = label/tag."
             )
         ),
-    ] = ("name"),
+    ] = "name",
     category: Annotated[
         str,
         Field(
-            examples=["all_own", "hd", "hd_hun", "hdser_hun"],
+            examples=["hd_hun", "hd", "all_own", "hdser_hun"],
             json_schema_extra={
                 "enum": [category.value for category in SearchParamType]
             },
             description=(
-                "Exact nCore category value. all_own uses the default"
-                " selection; hd/hd_hun are movie categories and "
+                "Exact nCore category value; defaults to hd_hun "
+                "(Hungarian HD) unless the user requests another format. "
+                "all_own uses nCore's default selection; hd/hd_hun "
+                "are movie categories and "
                 "hdser/hdser_hun are series categories. The _hun "
                 "suffix selects Hungarian releases."
             ),
         ),
-    ] = ("all_own"),
+    ] = "hd_hun",
     page: PageNumber = 1,
 ) -> dict:
     """Search nCore releases by title, description, IMDb ID, or tag.
@@ -503,6 +512,9 @@ async def search(
     Returns page, totalPages, and torrents; each torrent's id is an nCore tracker ID
     for download. For an exact title match, obtain imdbId from TMDB and search with
     where="imdb". This search does not queue downloads.
+
+    Defaults to hd_hun (Hungarian HD). Use another category when the user
+    requests a different format, quality, or release language.
 
     The available field lists accessible device IDs not currently reporting that
     tracker torrent. Check devices_list for device heartbeat status.
@@ -756,12 +768,12 @@ async def wishlist_add(
             examples=["hd_hun"],
             json_schema_extra={"enum": MOVIE_TORRENT_TYPES},
             description=(
-                "Exact value returned by wishlist_types.types, such "
-                "as hd_hun. Selects the desired nCore movie "
-                "quality/language category."
+                "Exact value returned by wishlist_types.types. Defaults "
+                "to hd_hun (Hungarian HD) unless the user requests a "
+                "different movie quality or release language."
             ),
         ),
-    ],
+    ] = "hd_hun",
 ) -> dict:
     """Add a movie wishlist entry and queue an immediate availability check.
 
@@ -769,6 +781,9 @@ async def wishlist_add(
     wishlist_types. If no matching release is found, the entry stays pending for
     scheduled retries. The same movie, device, and quality combination cannot be
     added twice.
+
+    torrent_type defaults to hd_hun (Hungarian HD); honor any different format
+    explicitly requested by the user.
 
     Success means the entry was saved and its check was queued. It does not mean a
     release was found or downloaded. Background checks require the Celery worker.
