@@ -13,20 +13,24 @@ from service.api.auth import router as login_router
 from service.api.client import router as client_router
 from service.api.devices import router as devices_router
 from service.api.download import router as download_router
+from service.api.errors import service_error_handler
+from service.api.mcp_tokens import router as mcp_tokens_router
 from service.api.sessions import router as sessions_router
 from service.api.status import router as status_router
 from service.api.tmdb import router as tmdb_router
 from service.api.users import router as users_router
 from service.api.wishlist import router as wishlist_router
+from service.core.errors import ServiceError
 from service.models.database import init_db
 from service.util.auth import (
     REFRESH_COOKIE_NAME,
     create_admin_user,
     decode_user_refresh_token,
 )
-from service.util.configuration import settings
+from service.util.configuration import web_settings
 
-allowed_origins = settings.allowed_origins_list
+web_settings.validate_required()
+allowed_origins = web_settings.allowed_origins_list
 NON_SPA_PREFIXES = ("/api", "/assets")
 
 
@@ -38,8 +42,10 @@ async def lifespan(app_obj: FastAPI):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.add_exception_handler(ServiceError, service_error_handler)
 app.include_router(login_router, prefix="/api/auth")
 app.include_router(users_router, prefix="/api/users")
+app.include_router(mcp_tokens_router, prefix="/api/users/me/mcp-tokens")
 app.include_router(sessions_router, prefix="/api/sessions")
 app.include_router(devices_router, prefix="/api/devices")
 app.include_router(client_router, prefix="/api/client")

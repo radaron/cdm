@@ -1,9 +1,31 @@
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 from pydantic.alias_generators import to_camel
 
 from service.constant import Instruction
+from service.models.domain import (
+    CreatedToken,
+    DeviceChanges,
+    DeviceInfo,
+    DownloadInfo,
+    InstructionDetails,
+    Instructions,
+    MediaInfo,
+    NewDevice,
+    NewUser,
+    NewWishlistEntry,
+    PasswordChange,
+    ProfileChanges,
+    TokenMetadata,
+    TorrentInfo,
+    UserProfile,
+    UserSummary,
+    WishlistEntry,
+    WishlistScanInfo,
+)
+from service.util.time import utc_isoformat
 
 
 class BaseData(BaseModel):
@@ -12,31 +34,31 @@ class BaseData(BaseModel):
         populate_by_name=True,
         model_dump_by_alias=True,
         use_enum_values=True,
+        from_attributes=True,
     )
 
+    @field_serializer("*", when_used="json")
+    def serialize_field(self, value: Any) -> Any:
+        return utc_isoformat(value) if isinstance(value, datetime) else value
+
     def model_dump(self, **kwargs: Any) -> dict:
+        kwargs.setdefault("mode", "json")
         return super().model_dump(by_alias=True, **kwargs)
 
     def model_dump_snake_case(self, **kwargs: Any) -> dict:
         return super().model_dump(by_alias=False, **kwargs)
 
 
-class NewUserData(BaseData):
-    email: EmailStr
-    password: str
-    is_admin: bool
-    name: str
+class NewUserData(BaseData, NewUser):
+    pass
 
 
-class ModifyMyData(BaseData):
-    password: str | None = None
-    name: str | None = None
-    ncore_user: str | None = None
-    ncore_pass: str | None = None
+class ModifyMyData(BaseData, ProfileChanges):
+    pass
 
 
-class ModifyUserData(BaseData):
-    password: str
+class ModifyUserData(BaseData, PasswordChange):
+    pass
 
 
 class LoginData(BaseData):
@@ -44,37 +66,24 @@ class LoginData(BaseData):
     password: str
 
 
-class MeData(BaseData):
-    email: EmailStr
-    is_admin: bool
-    name: str
-    ncore_user: str | None = None
-    is_ncore_credential_set: bool
+class MeData(BaseData, UserProfile):
+    pass
 
 
-class UserData(BaseData):
-    id: int
-    email: EmailStr
-    name: str
+class UserData(BaseData, UserSummary):
+    pass
 
 
-class NewDeviceData(BaseData):
-    name: str
+class NewDeviceData(BaseData, NewDevice):
+    pass
 
 
-class EditDeviceData(BaseData):
-    settings: dict[str, str]
-    user_emails: list[str]
+class EditDeviceData(BaseData, DeviceChanges):
+    pass
 
 
-class DeviceData(BaseData):
-    id: int
-    name: str
-    active: bool
-    updated: int
-    token: str
-    settings: dict
-    userEmails: list
+class DeviceData(BaseData, DeviceInfo):
+    pass
 
 
 class AddDownloadData(BaseData):
@@ -82,26 +91,12 @@ class AddDownloadData(BaseData):
     device_id: int
 
 
-class TorrentData(BaseData):
-    id: int
-    title: str
-    size: str
-    seeders: str
-    leechers: str
-    category: str
-    url: str
-    available: list[int]
+class TorrentData(BaseData, TorrentInfo):
+    pass
 
 
-class TorrentStatusData(BaseData):
-    id: int
-    name: str
-    status: str
-    progress: int
-    eta: int | None
-    downloadDir: str
-    totalSize: int
-    detailsUrl: str | None = None
+class TorrentStatusData(BaseData, DownloadInfo):
+    pass
 
 
 class StatusDataItem(BaseData):
@@ -121,12 +116,11 @@ class StatusData(BaseData):
     data: list[StatusDataItem]
 
 
-class InstructionItemData(BaseData):
-    torrent_id: int | None = None
-    paths: list[str] | None = None
+class InstructionItemData(BaseData, InstructionDetails):
+    pass
 
 
-class InstructionsData(BaseData):
+class InstructionsData(BaseData, Instructions):
     instructions: dict[Instruction, InstructionItemData]
 
 
@@ -135,7 +129,7 @@ class SearchResponseMeta(BaseData):
 
 
 class SearchResponseData(BaseData):
-    torrents: list[dict] = []
+    torrents: list[TorrentData] = []
 
 
 class SearchResponse(BaseData):
@@ -143,15 +137,8 @@ class SearchResponse(BaseData):
     meta: SearchResponseMeta
 
 
-class TmdbMediaData(BaseData):
-    tmdb_id: int
-    imdb_id: str | None = None
-    title: str
-    overview: str = ""
-    poster: str | None = None
-    rating: float | None = None
-    year: int | None = None
-    media_type: str
+class TmdbMediaData(BaseData, MediaInfo):
+    pass
 
 
 class TmdbSearchResponseMeta(BaseData):
@@ -186,26 +173,29 @@ class SessionData(BaseData):
     last_used_at: str
 
 
-class AddWishlistData(BaseData):
-    imdb_id: str
-    device_id: int
-    torrent_type: str
+class AddWishlistData(BaseData, NewWishlistEntry):
+    pass
 
 
-class WishlistItemData(BaseData):
-    id: int
-    imdb_id: str
-    title: str
-    device_id: int
-    device_name: str
-    torrent_type: str
-    created_at: str
+class WishlistItemData(BaseData, WishlistEntry):
+    pass
 
 
-class WishlistLastScanData(BaseData):
-    ran_at: str
-    trigger: str
+class WishlistLastScanData(BaseData, WishlistScanInfo):
+    pass
 
 
 class WishlistResponseMeta(BaseData):
     last_scan: WishlistLastScanData | None
+
+
+class MCPTokenData(BaseData, TokenMetadata):
+    pass
+
+
+class CreatedMCPTokenData(BaseData, CreatedToken):
+    pass
+
+
+class NewMCPToken(BaseData):
+    name: str = Field(min_length=1, max_length=100)

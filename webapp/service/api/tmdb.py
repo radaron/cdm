@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
-from service.core.tmdb_service import get_imdb_id, popular_media, search_media
+from service.core import tmdb_service as operations
 from service.models.api import (
     TmdbImdbResponse,
     TmdbPopularData,
@@ -19,9 +19,11 @@ router = APIRouter()
 async def get_popular(
     page: int = 1, language: str | None = None, _: User = Depends(manager)
 ) -> JSONResponse:
-    popular_data = await popular_media(page=page, language=language)
+    popular_data = await operations.popular_media(page=page, language=language)
     return JSONResponse(
-        TmdbPopularResponse(data=TmdbPopularData(**popular_data)).model_dump()
+        TmdbPopularResponse(
+            data=TmdbPopularData.model_validate(popular_data)
+        ).model_dump()
     )
 
 
@@ -32,7 +34,7 @@ async def search(
     language: str | None = None,
     _: User = Depends(manager),
 ) -> JSONResponse:
-    data, total_pages = await search_media(
+    data, total_pages = await operations.search_media(
         pattern=pattern, page=page, language=language
     )
     return JSONResponse(
@@ -49,5 +51,5 @@ async def get_imdb(
     language: str | None = None,
     _: User = Depends(manager),
 ) -> JSONResponse:
-    imdb_id = await get_imdb_id(tmdb_id, media_type, language=language)
+    imdb_id = await operations.get_imdb_id(tmdb_id, media_type, language=language)
     return JSONResponse(TmdbImdbResponse(imdb_id=imdb_id).model_dump())

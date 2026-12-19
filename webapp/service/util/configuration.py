@@ -1,7 +1,12 @@
+from typing import Any, Literal
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
     ncore_username: str
     ncore_password: str
 
@@ -14,13 +19,9 @@ class Settings(BaseSettings):
     redis_host: str
     redis_port: str
 
-    admin_email: str
-    admin_password: str
-
     tmdb_api_key: str
     secret_key: str
 
-    allowed_origins: str
     smtp_from: str = ""
     smtp_token: str = ""
     smtp_host: str = ""
@@ -28,9 +29,30 @@ class Settings(BaseSettings):
 
     torrent_dir: str = "/torrents"
 
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class WebSettings(Settings):
+    admin_email: str = ""
+    admin_password: str = ""
+    allowed_origins: str = ""
+
+    def validate_required(self) -> None:
+        missing = [
+            name.upper()
+            for name in ("admin_email", "admin_password", "allowed_origins")
+            if not getattr(self, name)
+        ]
+        if missing:
+            raise ValueError(f"Missing web settings: {', '.join(missing)}")
+
     @property
     def allowed_origins_list(self) -> list[str]:
         return self.allowed_origins.split(",")
 
 
 settings = Settings()
+web_settings = WebSettings()

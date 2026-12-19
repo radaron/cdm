@@ -7,6 +7,17 @@ services:
       MYSQL_DATABASE: mydatabase
       MYSQL_USER: myuser
       MYSQL_PASSWORD: mypassword
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP
+          --host=127.0.0.1 --user="$${MYSQL_USER}"
+          --database="$${MYSQL_DATABASE}" --execute="SELECT 1" >/dev/null
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
     ports:
       - "3306:3306"
   redis:
@@ -23,8 +34,10 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - .env
     volumes:
@@ -37,10 +50,35 @@ services:
     container_name: cdm-worker
     command: >
       python -m celery -A worker.celery_app worker
-      --beat --loglevel=info
+      --beat
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    env_file:
+      - .env
+    volumes:
+      - torrent-files:/torrents
+  cdm-mcp:
+    build:
+      context: ..
+      dockerfile: webapp/Dockerfile
+    platform: linux/amd64
+    container_name: cdm-mcp
+    command: python -m uvicorn service.mcp_server:app --host 0.0.0.0 --port 8001
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    ports:
+      - "8001:8001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - .env
     volumes:

@@ -15,6 +15,7 @@ import { LOGIN_PAGE } from '../../constant'
 import { hideKeyBoard, redirectToPage } from '../../util'
 import { NCORE_PASSWORD_PLACEHOLDER } from '../constant'
 import { apiFetch } from '../../api'
+import { McpTokens } from './McpTokens'
 
 const EMPTY_USER_INFO: UserInfo = {
   email: '',
@@ -251,6 +252,8 @@ export const Settings = () => {
           {t('SET_NCORE_CREDENTIALS_BUTTON')}
         </Button>
       </Box>
+      <Divider sx={{ my: 3 }} />
+      <McpTokens userInfo={userInfo} />
     </Box>
   )
 }

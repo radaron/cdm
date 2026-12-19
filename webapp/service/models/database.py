@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 
 from sqlalchemy import (
     JSON,
+    URL,
     Boolean,
     Column,
     DateTime,
@@ -22,6 +23,7 @@ __all__ = [
     "AsyncSessionLocal",
     "Base",
     "Device",
+    "MCPToken",
     "RefreshSession",
     "User",
     "Wishlist",
@@ -35,7 +37,14 @@ from service.constant import DEFAULT_DEVICE_SETTINGS
 from service.util.configuration import settings
 from service.util.logger import logger
 
-DATABASE_URL = f"mysql+aiomysql://{settings.db_user}:{settings.db_password}@{settings.db_host}/{settings.db_name}"
+DATABASE_URL = URL.create(
+    "mysql+aiomysql",
+    username=settings.db_user,
+    password=settings.db_password,
+    host=settings.db_host,
+    port=int(settings.db_port),
+    database=settings.db_name,
+)
 
 engine = create_async_engine(DATABASE_URL)
 AsyncSessionLocal = async_sessionmaker(engine)
@@ -86,8 +95,26 @@ class User(Base):
     sessions: Mapped[list["RefreshSession"]] = relationship(
         "RefreshSession", back_populates="user", cascade="all, delete-orphan"
     )
+    mcp_tokens: Mapped[list["MCPToken"]] = relationship(
+        "MCPToken", back_populates="user", cascade="all, delete-orphan"
+    )
     ncore_user = Column(String(255), nullable=True)
     ncore_pass = Column(String(255), nullable=True)
+
+
+class MCPToken(Base):
+    __tablename__ = "mcp_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user: Mapped["User"] = relationship("User", back_populates="mcp_tokens")
+    name: Mapped[str] = mapped_column(String(100))
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(tz=timezone.utc)
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class RefreshSession(Base):

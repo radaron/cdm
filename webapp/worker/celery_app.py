@@ -1,7 +1,20 @@
+import logging
+from typing import Any
+
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import after_setup_logger, after_setup_task_logger
 
 from service.util.configuration import settings
+from service.util.logger import configure_logging
+
+
+@after_setup_logger.connect
+@after_setup_task_logger.connect
+def configure_worker_logging(logger: logging.Logger, **kwargs: Any) -> None:
+    configure_logging()
+    logger.setLevel(settings.log_level)
+
 
 broker_url = f"redis://{settings.redis_host}:{settings.redis_port}/0"
 
