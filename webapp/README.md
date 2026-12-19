@@ -155,6 +155,17 @@ services:
       MYSQL_DATABASE: mydatabase
       MYSQL_USER: myuser
       MYSQL_PASSWORD: mypassword
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP
+          --host=127.0.0.1 --user="$${MYSQL_USER}"
+          --database="$${MYSQL_DATABASE}" --execute="SELECT 1" >/dev/null
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
     ports:
       - "3306:3306"
   redis:
@@ -213,8 +224,10 @@ Run `cdm-worker` alongside `cdm-server` using the same image with a different co
       python -m celery -A worker.celery_app worker
       --beat
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     environment:
       # same env vars as cdm-server, plus:
       SMTP_FROM: cdm@example.com

@@ -7,6 +7,17 @@ services:
       MYSQL_DATABASE: mydatabase
       MYSQL_USER: myuser
       MYSQL_PASSWORD: mypassword
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP
+          --host=127.0.0.1 --user="$${MYSQL_USER}"
+          --database="$${MYSQL_DATABASE}" --execute="SELECT 1" >/dev/null
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
     ports:
       - "3306:3306"
   redis:
@@ -39,8 +50,10 @@ services:
       python -m celery -A worker.celery_app worker
       --beat
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - .env
     volumes:
