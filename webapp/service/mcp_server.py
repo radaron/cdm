@@ -49,7 +49,6 @@ from service.models.domain import (
     PasswordChange,
     ProfileChanges,
 )
-from service.util.configuration import mcp_settings
 from service.util.logger import configure_logging
 from service.util.time import utc_isoformat
 
@@ -837,13 +836,3 @@ async def health(request: Request) -> JSONResponse:
 
 
 app = mcp.http_app(path="/mcp", stateless_http=True)
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(
-        app,
-        host=mcp_settings.mcp_host,
-        port=mcp_settings.mcp_port,
-        log_config=None,
-        log_level=mcp_settings.log_level.lower(),
-    )

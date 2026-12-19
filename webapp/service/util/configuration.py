@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -54,11 +54,5 @@ class WebSettings(Settings):
         return self.allowed_origins.split(",")
 
 
-class MCPSettings(Settings):
-    mcp_host: str = "0.0.0.0"
-    mcp_port: int = Field(default=8001, ge=1, le=65535)
-
-
 settings = Settings()
 web_settings = WebSettings()
-mcp_settings = MCPSettings()

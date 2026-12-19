@@ -270,7 +270,7 @@ For an existing deployment using published images, add this service:
 ```yaml
   cdm-mcp:
     image: ghcr.io/radaron/cdmserver:latest
-    command: python -m service.mcp_server
+    command: python -m uvicorn service.mcp_server:app --host 0.0.0.0 --port 8001
     ports:
       - "8001:8001"
     depends_on:

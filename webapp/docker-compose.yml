@@ -60,14 +60,13 @@ services:
       - .env
     volumes:
       - torrent-files:/torrents
-
   cdm-mcp:
     build:
       context: ..
       dockerfile: webapp/Dockerfile
     platform: linux/amd64
     container_name: cdm-mcp
-    command: python -m service.mcp_server
+    command: python -m uvicorn service.mcp_server:app --host 0.0.0.0 --port 8001
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
       interval: 30s
