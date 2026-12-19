@@ -325,15 +325,3 @@ device if `device_id` is omitted, matching the CLI. Download and control operati
 are queued for devices; wishlist availability checks require the Celery worker.
 Client bearer-token configuration replaces CLI login/logout, and MCP server
 metadata reports the backend version.
-
-### Local development
-
-Configure `webapp/.env`, then run the existing target from the repository root:
-
-```sh
-make -C webapp docker-compose
-```
-
-This builds the frontend and starts the webapp, worker, MCP server, database, and
-Redis. The MCP server listens on port `8001`. The existing server publishing
-workflow includes MCP in the published `cdmserver` image.
