@@ -179,8 +179,10 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     environment:
       ADMIN_EMAIL: admin@admin.hu
       ADMIN_PASSWORD: admin
@@ -267,9 +269,12 @@ For an existing deployment using published images, add this service:
     ports:
       - "8001:8001"
     depends_on:
-      - mysql
-      - redis
-      - cdm-server
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      cdm-server:
+        condition: service_started
     env_file:
       - .env
     volumes:

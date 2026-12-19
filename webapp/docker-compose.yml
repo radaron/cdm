@@ -34,8 +34,10 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - .env
     volumes:
@@ -74,9 +76,12 @@ services:
     ports:
       - "8001:8001"
     depends_on:
-      - mysql
-      - redis
-      - cdm-server
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      cdm-server:
+        condition: service_started
     env_file:
       - .env
     volumes:
