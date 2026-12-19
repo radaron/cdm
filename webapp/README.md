@@ -326,19 +326,14 @@ are queued for devices; wishlist availability checks require the Celery worker.
 Client bearer-token configuration replaces CLI login/logout, and MCP server
 metadata reports the backend version.
 
-### Development commands
+### Local development
 
-From the repository root:
+Configure `webapp/.env`, then run the existing target from the repository root:
 
 ```sh
-make reqs
-make start-mcp
-make build-mcp
-make check-compose
+make -C webapp docker-compose
 ```
 
-`make start-mcp` loads `webapp/.env` and listens on port `8001`; the database schema
-must already be initialized by the webapp. `make build-mcp` builds the frontend and
-the shared backend image, tagged `cdmserver:local`. Set its container command to
-`python -m service.mcp_server` to run MCP. The existing server publishing workflow
-includes MCP in the published `cdmserver` image. Compose loads `webapp/.env`.
+This builds the frontend and starts the webapp, worker, MCP server, database, and
+Redis. The MCP server listens on port `8001`. The existing server publishing
+workflow includes MCP in the published `cdmserver` image.

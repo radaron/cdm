@@ -28,12 +28,3 @@ screenshots:
 
 screenshots-check:
 	$(MAKE) -C webapp/frontend/screenshots check
-
-start-mcp:
-	$(MAKE) -C webapp start-mcp
-
-build-mcp:
-	$(MAKE) -C webapp build-mcp
-
-check-compose:
-	$(MAKE) -C webapp check-compose

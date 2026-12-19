@@ -30,15 +30,6 @@ lint:
 start-backend:
 	source .env.sh && uv run uvicorn service.main:app --host 0.0.0.0 --port 8000 --reload
 
-start-mcp:
-	bash -c 'set -a; source .env; set +a; uv run python -m service.mcp_server'
-
-build-mcp: build-frontend
-	docker build --tag cdmserver:local --file Dockerfile ..
-
-check-compose:
-	docker compose config --quiet
-
 start-frontend:
 	cd frontend && pnpm start
 
