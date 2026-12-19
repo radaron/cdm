@@ -1,7 +1,8 @@
 # Repository instructions
 
-Use Makefile targets for all commands. Use existing targets in the root or component
-Makefiles whenever possible.
+Use existing targets in the root or component Makefiles when a relevant target
+exists. Otherwise, run commands directly. Do not create temporary Makefile targets
+just to wrap commands.
 
 After every source code change, run `make format` and `make lint`.
 Documentation-only changes, such as README or AGENTS.md edits, do not require these checks.
