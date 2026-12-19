@@ -13,7 +13,9 @@ import {
   DialogContentText,
   DialogTitle,
   FormControl,
+  FormLabel,
   IconButton,
+  OutlinedInput,
   Paper,
   Stack,
   Table,
@@ -375,17 +377,21 @@ export const McpTokens = ({ userInfo }: McpTokensProps) => {
         </DialogTitle>
         <DialogContent>
           <DialogContentText>{t('MCP_TOKEN_SHOWN_ONCE')}</DialogContentText>
-          <TextField
-            label={t('MCP_TOKEN_VALUE')}
-            value={generated?.token ?? ''}
-            multiline
-            minRows={2}
-            slotProps={{ input: { readOnly: true } }}
-            fullWidth
-            sx={{ mt: 2, '& .MuiInputBase-input': { fontFamily: 'monospace' } }}
-          />
+          <FormControl fullWidth sx={{ mt: 2 }}>
+            <FormLabel htmlFor="mcp-generated-token">
+              {t('MCP_TOKEN_VALUE')}
+            </FormLabel>
+            <OutlinedInput
+              id="mcp-generated-token"
+              value={generated?.token ?? ''}
+              multiline
+              minRows={2}
+              readOnly
+              sx={{ height: 'auto', fontFamily: 'monospace' }}
+            />
+          </FormControl>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: 3, pb: 3, flexWrap: 'wrap', gap: 1 }}>
           <Button onClick={() => setGenerated(null)}>
             {t('MCP_TOKEN_DISMISS')}
           </Button>
