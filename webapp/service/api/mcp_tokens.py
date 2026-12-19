@@ -2,13 +2,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from service.core.mcp_tokens import (
-    CreatedToken,
-    TokenMetadata,
-    create_token,
-    list_tokens,
-    revoke_token,
-)
+from service.core import mcp_tokens as operations
 from service.models.api import BaseData
 from service.models.database import AsyncSession, User, get_session
 from service.util.auth import manager
@@ -16,11 +10,11 @@ from service.util.auth import manager
 router = APIRouter()
 
 
-class MCPTokenData(BaseData, TokenMetadata):
+class MCPTokenData(BaseData, operations.TokenMetadata):
     pass
 
 
-class CreatedMCPTokenData(BaseData, CreatedToken):
+class CreatedMCPTokenData(BaseData, operations.CreatedToken):
     pass
 
 
@@ -35,7 +29,7 @@ async def get_tokens(
     return {
         "data": [
             MCPTokenData.model_validate(token).model_dump()
-            for token in await list_tokens(session, user)
+            for token in await operations.list_tokens(session, user)
         ]
     }
 
@@ -48,7 +42,7 @@ async def generate_token(
 ) -> JSONResponse:
     return JSONResponse(
         CreatedMCPTokenData.model_validate(
-            await create_token(session, user, data.name)
+            await operations.create_token(session, user, data.name)
         ).model_dump(),
         status_code=201,
         headers={"Cache-Control": "no-store"},
@@ -61,5 +55,5 @@ async def delete_token(
     user: User = Depends(manager),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    await revoke_token(session, user, token_id)
+    await operations.revoke_token(session, user, token_id)
     return {"message": "Token revoked"}
