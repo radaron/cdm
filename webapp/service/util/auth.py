@@ -12,7 +12,7 @@ from sqlalchemy.future import select
 
 from service.constant import MOBILE_UA_MARKERS, ClientType
 from service.models.database import AsyncSessionLocal, RefreshSession, User
-from service.util.configuration import WebSettings, settings
+from service.util.configuration import get_web_settings, settings
 
 REFRESH_COOKIE_NAME = "refresh-token"
 USER_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -30,7 +30,7 @@ async def load_user(email: str) -> User | None:
 
 
 async def create_admin_user():
-    web_settings = WebSettings()
+    web_settings = get_web_settings()
     async with AsyncSessionLocal() as session:
         result = await session.execute(
             select(User).where(User.email == web_settings.admin_email)

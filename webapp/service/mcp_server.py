@@ -44,6 +44,9 @@ from service.models.api import (
     NewUserData,
 )
 from service.models.database import AsyncSession, AsyncSessionLocal, Base, User, engine
+from service.util.configuration import get_mcp_settings
+
+mcp_settings = get_mcp_settings()
 
 logger = logging.getLogger(__name__)
 # The webapp logger configures DEBUG globally; avoid logging MCP request details.
@@ -448,4 +451,4 @@ app = mcp.http_app(path="/mcp", stateless_http=True)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host=mcp_settings.mcp_host, port=mcp_settings.mcp_port)

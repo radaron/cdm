@@ -1,3 +1,6 @@
+from functools import cache
+
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -33,6 +36,21 @@ class WebSettings(Settings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return self.allowed_origins.split(",")
+
+
+class MCPSettings(Settings):
+    mcp_host: str = "0.0.0.0"
+    mcp_port: int = Field(default=8001, ge=1, le=65535)
+
+
+@cache
+def get_web_settings() -> WebSettings:
+    return WebSettings()
+
+
+@cache
+def get_mcp_settings() -> MCPSettings:
+    return MCPSettings()
 
 
 settings = Settings()
