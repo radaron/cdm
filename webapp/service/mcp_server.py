@@ -114,11 +114,12 @@ mcp = FastMCP(
 
 
 def serialize_result(value: Any) -> Any:
-    """Keep MCP result keys compatible without depending on HTTP models."""
+    """Serialize MCP results without exposing device credentials."""
     if isinstance(value, BaseModel):
         return {
             to_camel(name): serialize_result(getattr(value, name))
             for name in type(value).model_fields
+            if not (isinstance(value, DeviceInfo) and name == "token")
         }
     if isinstance(value, datetime):
         return utc_isoformat(value)
@@ -253,7 +254,7 @@ async def users_passwd(user_id: PositiveInt, password: str) -> dict:
 
 @mcp.tool(annotations=READ)
 async def devices_list() -> dict:
-    """List devices shared with you, including status, settings, and device tokens."""
+    """List devices shared with you, including status and settings."""
     return await invoke(devices.get_devices, collection="devices")
 
 
@@ -293,17 +294,6 @@ async def resolve_device(
         if device.id == device_id:
             return device
     raise NotFoundError("Device not found")
-
-
-async def device_token(user: User, session: AsyncSession, device_id: int) -> dict:
-    device = await resolve_device(user, session, device_id)
-    return {"id": device.id, "name": device.name, "token": device.token}
-
-
-@mcp.tool(annotations=READ)
-async def devices_token(device_id: PositiveInt) -> dict:
-    """Retrieve a device's client API token; requires membership of that device."""
-    return await invoke(device_token, device_id=device_id)
 
 
 async def search_results(

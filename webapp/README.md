@@ -315,14 +315,16 @@ tokens and device API keys are not accepted as MCP credentials.
 |---|---|
 | Profile | `whoami`, `update_profile` |
 | Users (admin) | `users_list`, `users_add`, `users_delete`, `users_passwd` |
-| Devices | `devices_list`, `devices_add`, `devices_delete`, `devices_token` |
+| Devices | `devices_list`, `devices_add`, `devices_delete` |
 | Torrents | `search`, `download` |
 | Download status | `status_list`, `status_start`, `status_stop`, `status_delete`, `status_clean` |
 | TMDB | `tmdb_search`, `tmdb_popular` |
 | Wishlist | `wishlist_list`, `wishlist_types`, `wishlist_add`, `wishlist_delete`, `wishlist_start` |
 
 Tools return structured JSON. Status operations default to the first accessible
-device if `device_id` is omitted, matching the CLI. Download and control operations
-are queued for devices; wishlist availability checks require the Celery worker.
+device if `device_id` is omitted, matching the CLI. Device API tokens are excluded
+from MCP results and are available through the webapp and CLI.
+Download and control operations are queued for devices; wishlist availability
+checks require the Celery worker.
 Client bearer-token configuration replaces CLI login/logout, and MCP server
 metadata reports the backend version.
