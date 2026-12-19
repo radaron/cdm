@@ -5,19 +5,18 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from service.core.errors import service_result
-from service.models.api import DeviceData, EditDeviceData, NewDeviceData
-from service.models.database import (
-    AsyncSession,
-    Device,
-    User,
-    user_device_association,
+from service.core.errors import (
+    ConflictError,
+    NotFoundError,
+    ServiceError,
 )
+from service.models.database import AsyncSession, Device, User, user_device_association
+from service.models.domain import DeviceChanges, DeviceInfo, NewDevice
 
 ACTIVE_THRESHOLD = timedelta(minutes=1)
 
 
-async def get_devices(user: User, session: AsyncSession) -> dict:
+async def get_devices(user: User, session: AsyncSession) -> list[DeviceInfo]:
     result = await session.execute(
         select(Device)
         .join(user_device_association)
@@ -25,10 +24,10 @@ async def get_devices(user: User, session: AsyncSession) -> dict:
         .options(selectinload(Device.users))
     )
     devices = result.scalars().all()
-    return service_result({"data": {"devices": [dump_device(d) for d in devices]}})
+    return [dump_device(device) for device in devices]
 
 
-async def add_device(data: NewDeviceData, user: User, session: AsyncSession) -> dict:
+async def add_device(data: NewDevice, user: User, session: AsyncSession) -> None:
     new_device = Device(name=data.name, token=token_hex(16))
     new_device.users.append(user)
     session.add(new_device)
@@ -37,19 +36,14 @@ async def add_device(data: NewDeviceData, user: User, session: AsyncSession) -> 
     except IntegrityError as e:
         await session.rollback()
         if "Duplicate entry" in str(e.orig):
-            return service_result(
-                {"message": "Device name already exists"}, status_code=409
-            )
+            raise ConflictError("Device name already exists")
         raise
-    return service_result({"message": "Device added successfully"})
+    return
 
 
 async def modify_device(
-    data: EditDeviceData,
-    user: User,
-    session: AsyncSession,
-    device_id: int | None = None,
-) -> dict:
+    data: DeviceChanges, user: User, session: AsyncSession, device_id: int | None = None
+) -> None:
     result = await session.execute(
         select(Device)
         .join(user_device_association)
@@ -58,22 +52,20 @@ async def modify_device(
     )
     device = result.scalars().first()
     if device is None:
-        return service_result({"message": "Device not found"}, status_code=404)
+        raise NotFoundError("Device not found")
     device.settings = data.settings
     result = await session.execute(select(User).where(User.email.in_(data.user_emails)))
     users = result.scalars().all()
     if len(users) == 0:
-        return service_result(
-            {"message": "At least 1 valid user should be added."}, status_code=400
-        )
+        raise ServiceError("At least 1 valid user should be added.")
     device.users = users
     await session.commit()
-    return service_result({"message": "Device modified successfully"})
+    return
 
 
 async def delete_device(
     user: User, session: AsyncSession, device_id: int | None = None
-) -> dict:
+) -> None:
     result = await session.execute(
         select(Device)
         .join(user_device_association)
@@ -81,22 +73,20 @@ async def delete_device(
     )
     device = result.scalars().first()
     if device is None:
-        return service_result({"message": "Device not found"}, status_code=404)
+        raise NotFoundError("Device not found")
     await session.delete(device)
     await session.commit()
-    return service_result(
-        {"message": f"Device device_id={device_id!r} deleted successfully"}
-    )
+    return
 
 
-def dump_device(device: Device) -> dict:
+def dump_device(device: Device) -> DeviceInfo:
     updated_utc = device.updated.replace(tzinfo=timezone.utc)
-    return DeviceData(
+    return DeviceInfo(
         id=device.id,
         name=device.name,
         active=updated_utc > datetime.now(tz=timezone.utc) - ACTIVE_THRESHOLD,
         updated=updated_utc.timestamp(),
         token=device.token,
         settings=device.settings,
-        userEmails=[user.email for user in device.users],
-    ).model_dump()
+        user_emails=[user.email for user in device.users],
+    )

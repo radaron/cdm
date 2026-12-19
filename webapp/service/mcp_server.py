@@ -6,6 +6,8 @@ import logging
 import tomllib
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -13,7 +15,8 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.dependencies import get_access_token
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
+from pydantic.alias_generators import to_camel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.requests import Request
@@ -33,23 +36,23 @@ from service.core.download_service import (
     add_download_for_user,
     search_torrents_for_user,
 )
-from service.core.errors import ServiceError
+from service.core.errors import NotFoundError, ServiceError
 from service.core.mcp_tokens import authenticate_token
-from service.models.api import (
-    AddWishlistData,
-    InstructionsData,
-    ModifyMyData,
-    ModifyUserData,
-    NewDeviceData,
-    NewUserData,
-)
 from service.models.database import AsyncSession, AsyncSessionLocal, Base, User, engine
+from service.models.domain import (
+    DeviceInfo,
+    Instructions,
+    NewDevice,
+    NewUser,
+    NewWishlistEntry,
+    PasswordChange,
+    ProfileChanges,
+)
 from service.util.configuration import get_mcp_settings
+from service.util.time import utc_isoformat
 
 mcp_settings = get_mcp_settings()
-
 logger = logging.getLogger(__name__)
-# The webapp logger configures DEBUG globally; avoid logging MCP request details.
 logging.getLogger().setLevel(logging.INFO)
 SERVER_VERSION = tomllib.loads(
     (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
@@ -110,7 +113,31 @@ mcp = FastMCP(
 )
 
 
-async def invoke(operation: Callable[..., Any], **kwargs: Any) -> dict:
+def serialize_result(value: Any) -> Any:
+    """Keep MCP result keys compatible without depending on HTTP models."""
+    if isinstance(value, BaseModel):
+        return {
+            to_camel(name): serialize_result(getattr(value, name))
+            for name in type(value).model_fields
+        }
+    if isinstance(value, datetime):
+        return utc_isoformat(value)
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, dict):
+        return {key: serialize_result(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [serialize_result(item) for item in value]
+    return value
+
+
+async def invoke(
+    operation: Callable[..., Any],
+    *,
+    message: str | None = None,
+    collection: str | None = None,
+    **kwargs: Any,
+) -> dict:
     """Authenticate each call, including calls on an existing MCP connection."""
     access = get_access_token()
     if access is None:
@@ -120,6 +147,7 @@ async def invoke(operation: Callable[..., Any], **kwargs: Any) -> dict:
             user = await authenticate_token(session, access.token, touch=True)
             if user is None:
                 raise ToolError("MCP token has been revoked or its owner was deleted")
+            actor_id = user.id
             parameters = inspect.signature(operation).parameters
             if "user" in parameters:
                 kwargs["user"] = user
@@ -128,7 +156,11 @@ async def invoke(operation: Callable[..., Any], **kwargs: Any) -> dict:
             result = operation(**kwargs)
             if inspect.isawaitable(result):
                 result = await result
-            return result
+            if message is not None:
+                return {"message": message.format(user_id=actor_id)}
+            if collection is not None:
+                return {"data": {collection: serialize_result(result)}}
+            return serialize_result(result)
     except ServiceError as error:
         raise ToolError(error.message) from None
     except ValidationError:
@@ -144,7 +176,6 @@ async def invoke(operation: Callable[..., Any], **kwargs: Any) -> dict:
     except ToolError:
         raise
     except Exception as error:
-        # Exception messages can contain SQL parameters or integration credentials.
         logger.error(
             "MCP operation failed: %s (%s)",
             getattr(operation, "__name__", "operation"),
@@ -170,22 +201,23 @@ async def update_profile(
     ncore_pass: str | None = None,
 ) -> dict:
     """Update your profile. Supply both nCore fields; empty strings clear them."""
-    if all(value is None for value in (name, password, ncore_user, ncore_pass)):
+    if all((value is None for value in (name, password, ncore_user, ncore_pass))):
         raise ToolError("Provide at least one profile field")
     if (ncore_user is None) != (ncore_pass is None):
         raise ToolError("Supply both ncore_user and ncore_pass")
     return await invoke(
         users.modify_user,
-        data=ModifyMyData(
+        data=ProfileChanges(
             name=name, password=password, ncore_user=ncore_user, ncore_pass=ncore_pass
         ),
+        message="User {user_id} updated successfully",
     )
 
 
 @mcp.tool(annotations=READ)
 async def users_list() -> dict:
     """List all users (administrator only)."""
-    return await invoke(users.get_users)
+    return await invoke(users.get_users, collection="users")
 
 
 @mcp.tool(annotations=WRITE)
@@ -193,63 +225,79 @@ async def users_add(email: str, name: str, password: str, admin: bool = False) -
     """Create a user, optionally an administrator (administrator only)."""
     return await invoke(
         users.register,
-        data=NewUserData(email=email, name=name, password=password, is_admin=admin),
+        data=NewUser(email=email, name=name, password=password, is_admin=admin),
+        message="User created successfully",
     )
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def users_delete(user_id: PositiveInt) -> dict:
     """Delete another user and their MCP tokens (administrator only)."""
-    return await invoke(users.delete_user, user_id=user_id)
+    return await invoke(
+        users.delete_user,
+        user_id=user_id,
+        message=f"User {user_id} deleted successfully",
+    )
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def users_passwd(user_id: PositiveInt, password: str) -> dict:
     """Change another user's password (administrator only)."""
     return await invoke(
-        users.modify_user_by_id, user_id=user_id, data=ModifyUserData(password=password)
+        users.modify_user_by_id,
+        user_id=user_id,
+        data=PasswordChange(password=password),
+        message=f"User {user_id} password updated successfully",
     )
 
 
 @mcp.tool(annotations=READ)
 async def devices_list() -> dict:
     """List devices shared with you, including status, settings, and device tokens."""
-    return await invoke(devices.get_devices)
+    return await invoke(devices.get_devices, collection="devices")
 
 
 @mcp.tool(annotations=WRITE)
 async def devices_add(name: str) -> dict:
     """Create a device owned by the current user."""
-    return await invoke(devices.add_device, data=NewDeviceData(name=name))
+    return await invoke(
+        devices.add_device,
+        data=NewDevice(name=name),
+        message="Device added successfully",
+    )
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def devices_delete(device_id: PositiveInt) -> dict:
     """Delete a device you have access to, including its sharing configuration."""
-    return await invoke(devices.delete_device, device_id=device_id)
+    return await invoke(
+        devices.delete_device,
+        device_id=device_id,
+        message=f"Device device_id={device_id!r} deleted successfully",
+    )
 
 
-async def user_devices(user: User, session: AsyncSession) -> list[dict]:
-    return (await devices.get_devices(user=user, session=session))["data"]["devices"]
+async def user_devices(user: User, session: AsyncSession) -> list[DeviceInfo]:
+    return await devices.get_devices(user=user, session=session)
 
 
 async def resolve_device(
     user: User, session: AsyncSession, device_id: int | None
-) -> dict:
+) -> DeviceInfo:
     available = await user_devices(user, session)
     if not available:
-        raise ServiceError("No devices found", 404)
+        raise NotFoundError("No devices found")
     if device_id is None:
         return available[0]
     for device in available:
-        if device["id"] == device_id:
+        if device.id == device_id:
             return device
-    raise ServiceError("Device not found", 404)
+    raise NotFoundError("Device not found")
 
 
 async def device_token(user: User, session: AsyncSession, device_id: int) -> dict:
     device = await resolve_device(user, session, device_id)
-    return {key: device[key] for key in ("id", "name", "token")}
+    return {"id": device.id, "name": device.name, "token": device.token}
 
 
 @mcp.tool(annotations=READ)
@@ -300,12 +348,8 @@ async def download_status(
     if not available and device_id is None:
         return {"deviceId": None, "deviceName": None, "torrents": []}
     device = await resolve_device(user, session, device_id)
-    result = await status.get_status(user, session, device["id"])
-    return {
-        "deviceId": device["id"],
-        "deviceName": device["name"],
-        "torrents": result["data"]["torrents"],
-    }
+    result = await status.get_status(user, session, device.id)
+    return {"deviceId": device.id, "deviceName": device.name, "torrents": result}
 
 
 @mcp.tool(annotations=READ)
@@ -323,16 +367,17 @@ async def send_instruction(
 ) -> dict:
     device = await resolve_device(user, session, device_id)
     value = (
-        {"paths": sorted({path for path in device["settings"].values() if path})}
+        {"paths": sorted({path for path in device.settings.values() if path})}
         if instruction == "clean"
         else {"torrent_id": torrent_id}
     )
-    return await status.post_instructions(
-        body=InstructionsData(instructions={instruction: value}),
+    await status.post_instructions(
+        body=Instructions(instructions={instruction: value}),
         user=user,
         session=session,
-        device_id=device["id"],
+        device_id=device.id,
     )
+    return {"message": "Instructions updated successfully"}
 
 
 @mcp.tool(annotations=WRITE)
@@ -398,7 +443,7 @@ async def tmdb_popular(language: str = "en") -> dict:
 
 async def wishlist_items(user: User, session: AsyncSession) -> dict:
     result = await wishlist.get_wishlist(user, session)
-    return {"lastScan": result["meta"]["lastScan"], "items": result["data"]}
+    return {"lastScan": result.last_scan, "items": result.items}
 
 
 @mcp.tool(annotations=READ)
@@ -422,22 +467,25 @@ async def wishlist_add(imdb_id: str, device_id: PositiveInt, torrent_type: str) 
     """Add a movie by IMDb ID and quality; queue an immediate availability check."""
     return await invoke(
         wishlist.add_wishlist_item,
-        data=AddWishlistData(
+        data=NewWishlistEntry(
             imdb_id=imdb_id, device_id=device_id, torrent_type=torrent_type
         ),
+        message="Added to wishlist",
     )
 
 
 @mcp.tool(annotations=WRITE)
 async def wishlist_start() -> dict:
     """Queue an availability check for your entire wishlist."""
-    return await invoke(wishlist.start_wishlist_scan)
+    return await invoke(wishlist.start_wishlist_scan, message="Task started")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def wishlist_delete(item_id: PositiveInt) -> dict:
     """Remove an item from your own wishlist."""
-    return await invoke(wishlist.delete_wishlist_item, item_id=item_id)
+    return await invoke(
+        wishlist.delete_wishlist_item, item_id=item_id, message="Removed from wishlist"
+    )
 
 
 @mcp.custom_route("/health", methods=["GET"])
@@ -446,8 +494,6 @@ async def health(request: Request) -> JSONResponse:
 
 
 app = mcp.http_app(path="/mcp", stateless_http=True)
-
-
 if __name__ == "__main__":
     import uvicorn
 

@@ -1,14 +1,21 @@
-"""Errors shared by HTTP and MCP adapters."""
+"""Expected domain failures, independent of HTTP and MCP."""
 
 
 class ServiceError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
+    """An invalid operation with a message safe to display to the user."""
+
+    def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
-        self.status_code = status_code
 
 
-def service_result(content: dict, status_code: int = 200) -> dict:
-    if status_code >= 400:
-        raise ServiceError(content.get("message", "Operation failed"), status_code)
-    return content
+class ForbiddenError(ServiceError):
+    """The user does not have permission to perform this operation."""
+
+
+class NotFoundError(ServiceError):
+    """The requested resource is absent or not accessible to the user."""
+
+
+class ConflictError(ServiceError):
+    """The requested operation conflicts with an existing resource."""

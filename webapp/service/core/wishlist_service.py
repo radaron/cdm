@@ -2,14 +2,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from service.constant import MOVIE_TORRENT_TYPES
-from service.core.errors import service_result
-from service.core.tmdb_service import get_english_title
-from service.models.api import (
-    AddWishlistData,
-    WishlistItemData,
-    WishlistLastScanData,
-    WishlistResponseMeta,
+from service.core.errors import (
+    ConflictError,
+    NotFoundError,
+    ServiceError,
 )
+from service.core.tmdb_service import get_english_title
 from service.models.database import (
     AsyncSession,
     Device,
@@ -18,22 +16,27 @@ from service.models.database import (
     WishlistScan,
     user_device_association,
 )
-from service.util.time import utc_isoformat
+from service.models.domain import (
+    NewWishlistEntry,
+    WishlistEntry,
+    WishlistInfo,
+    WishlistScanInfo,
+)
 from worker.celery_app import app as celery_app
 
 
-async def get_wishlist_types() -> dict:
-    return service_result({"data": MOVIE_TORRENT_TYPES})
+async def get_wishlist_types() -> list[str]:
+    return MOVIE_TORRENT_TYPES
 
 
-async def get_wishlist(user: User, session: AsyncSession) -> dict:
-    result = await session.execute(
+async def get_wishlist(user: User, session: AsyncSession) -> WishlistInfo:
+    rows = await session.execute(
         select(Wishlist)
         .where(Wishlist.user_id == user.id)
         .options(selectinload(Wishlist.device))
         .order_by(Wishlist.created_at.desc())
     )
-    items = result.scalars().all()
+    items = rows.scalars().all()
     last_scan = (
         await session.execute(
             select(WishlistScan)
@@ -46,37 +49,30 @@ async def get_wishlist(user: User, session: AsyncSession) -> dict:
             .limit(1)
         )
     ).scalar_one_or_none()
-    meta = WishlistResponseMeta(
-        last_scan=WishlistLastScanData(
-            ran_at=utc_isoformat(last_scan.ran_at), trigger=last_scan.trigger
-        )
+    return WishlistInfo(
+        last_scan=WishlistScanInfo(ran_at=last_scan.ran_at, trigger=last_scan.trigger)
         if last_scan
-        else None
-    )
-    return service_result(
-        {
-            "meta": meta.model_dump(),
-            "data": [
-                WishlistItemData(
-                    id=item.id,
-                    imdb_id=item.imdb_id,
-                    title=item.title,
-                    device_id=item.device_id,
-                    device_name=item.device.name,
-                    torrent_type=item.torrent_type,
-                    created_at=utc_isoformat(item.created_at),
-                ).model_dump()
-                for item in items
-            ],
-        }
+        else None,
+        items=[
+            WishlistEntry(
+                id=item.id,
+                imdb_id=item.imdb_id,
+                title=item.title,
+                device_id=item.device_id,
+                device_name=item.device.name,
+                torrent_type=item.torrent_type,
+                created_at=item.created_at,
+            )
+            for item in items
+        ],
     )
 
 
 async def add_wishlist_item(
-    data: AddWishlistData, user: User, session: AsyncSession
-) -> dict:
+    data: NewWishlistEntry, user: User, session: AsyncSession
+) -> None:
     if data.torrent_type not in MOVIE_TORRENT_TYPES:
-        return service_result({"message": "Invalid torrent type"}, status_code=400)
+        raise ServiceError("Invalid torrent type")
     device_result = await session.execute(
         select(Device)
         .join(user_device_association)
@@ -85,7 +81,7 @@ async def add_wishlist_item(
         )
     )
     if device_result.scalars().first() is None:
-        return service_result({"message": "Device not found"}, status_code=404)
+        raise NotFoundError("Device not found")
     existing = await session.execute(
         select(Wishlist).where(
             Wishlist.user_id == user.id,
@@ -95,7 +91,7 @@ async def add_wishlist_item(
         )
     )
     if existing.scalars().first() is not None:
-        return service_result({"message": "Already in wishlist"}, status_code=409)
+        raise ConflictError("Already in wishlist")
     title = await get_english_title(data.imdb_id) or data.imdb_id
     item = Wishlist(
         user_id=user.id,
@@ -108,21 +104,21 @@ async def add_wishlist_item(
     await session.commit()
     await session.refresh(item)
     celery_app.send_task("worker.tasks.try_download_wishlist_item", args=[item.id])
-    return service_result({"message": "Added to wishlist"})
+    return
 
 
-async def start_wishlist_scan(user: User) -> dict:
+async def start_wishlist_scan(user: User) -> None:
     celery_app.send_task("worker.tasks.scan_user_wishlist", args=[user.id])
-    return service_result({"message": "Task started"})
+    return
 
 
-async def delete_wishlist_item(item_id: int, user: User, session: AsyncSession) -> dict:
+async def delete_wishlist_item(item_id: int, user: User, session: AsyncSession) -> None:
     result = await session.execute(
         select(Wishlist).where(Wishlist.id == item_id, Wishlist.user_id == user.id)
     )
     item = result.scalars().first()
     if item is None:
-        return service_result({"message": "Not found"}, status_code=404)
+        raise NotFoundError("Not found")
     await session.delete(item)
     await session.commit()
-    return service_result({"message": "Removed from wishlist"})
+    return

@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette import status
@@ -13,6 +13,7 @@ from service.api.auth import router as login_router
 from service.api.client import router as client_router
 from service.api.devices import router as devices_router
 from service.api.download import router as download_router
+from service.api.errors import service_error_handler
 from service.api.mcp_tokens import router as mcp_tokens_router
 from service.api.sessions import router as sessions_router
 from service.api.status import router as status_router
@@ -40,6 +41,7 @@ async def lifespan(app_obj: FastAPI):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.add_exception_handler(ServiceError, service_error_handler)
 app.include_router(login_router, prefix="/api/auth")
 app.include_router(users_router, prefix="/api/users")
 app.include_router(mcp_tokens_router, prefix="/api/users/me/mcp-tokens")
@@ -59,11 +61,6 @@ app.add_middleware(
 )
 app.mount("/assets", StaticFiles(directory="assets"), name="assets")
 templates = Jinja2Templates(directory="templates")
-
-
-@app.exception_handler(ServiceError)
-async def service_error_handler(request: Request, error: ServiceError) -> JSONResponse:
-    return JSONResponse({"message": error.message}, status_code=error.status_code)
 
 
 @app.get("/", response_class=HTMLResponse)

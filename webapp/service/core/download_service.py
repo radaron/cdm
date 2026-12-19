@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from service.constant import map_category_path
-from service.models.api import TorrentData
 from service.models.database import (
     AsyncSession,
     AsyncSessionLocal,
@@ -24,6 +23,7 @@ from service.models.database import (
     User,
     user_device_association,
 )
+from service.models.domain import TorrentInfo
 from service.torrents_adapter import TorrentsAdapter
 from service.util.configuration import settings
 
@@ -50,7 +50,7 @@ async def search_torrents_for_user(
     category: str = SearchParamType.ALL_OWN.value,
     where: str = SearchParamWhere.NAME.value,
     page: int = 1,
-) -> tuple[list[dict], int]:
+) -> tuple[list[TorrentInfo], int]:
     client = AsyncClient(timeout=5)
     await client.login(settings.ncore_username, settings.ncore_password)
     result: SearchResult = await client.search(
@@ -63,7 +63,7 @@ async def search_torrents_for_user(
     )
     availability = await get_tracker_ids_for_devices(user)
     torrents = [dump_torrent(torrent, availability) for torrent in result.torrents]
-    return torrents, result.num_of_pages
+    return (torrents, result.num_of_pages)
 
 
 async def add_download_for_user(
@@ -108,8 +108,8 @@ async def add_download_for_user(
     await session.commit()
 
 
-def dump_torrent(torrent: Torrent, availability: dict[int, set]) -> dict:
-    return TorrentData(
+def dump_torrent(torrent: Torrent, availability: dict[int, set]) -> TorrentInfo:
+    return TorrentInfo(
         id=torrent["id"],
         title=torrent["title"],
         size=str(torrent["size"]),
@@ -122,7 +122,7 @@ def dump_torrent(torrent: Torrent, availability: dict[int, set]) -> dict:
             for device_id, tracker_ids in availability.items()
             if int(torrent["id"]) not in tracker_ids
         ],
-    ).model_dump()
+    )
 
 
 async def get_tracker_ids_for_devices(user: User) -> dict[int, set]:

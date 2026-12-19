@@ -5,7 +5,7 @@ from aiohttp import ClientSession
 from themoviedb import aioTMDb
 from themoviedb.schemas._enums import MediaType, SizeType
 
-from service.models.api import TmdbMediaData
+from service.models.domain import MediaInfo, PopularMedia
 from service.util.configuration import settings
 
 DEFAULT_LANGUAGE = "en-US"
@@ -38,7 +38,7 @@ def get_tmdb(language: str | None, session: ClientSession | None = None) -> aioT
     )
 
 
-def build_media_data(item: Any, imdb_id: str | None = None) -> dict:
+def build_media_data(item: Any, imdb_id: str | None = None) -> MediaInfo:
     title = (
         getattr(item, "title", None)
         or getattr(item, "name", None)
@@ -55,8 +55,7 @@ def build_media_data(item: Any, imdb_id: str | None = None) -> dict:
         poster = item.profile_url(SizeType.w500) if item.profile_path else None
     else:
         poster = item.poster_url(SizeType.w500) if item.poster_path else None
-
-    return TmdbMediaData(
+    return MediaInfo(
         tmdb_id=item.id,
         imdb_id=imdb_id,
         title=title,
@@ -65,7 +64,7 @@ def build_media_data(item: Any, imdb_id: str | None = None) -> dict:
         rating=item.vote_average,
         year=item.year,
         media_type=media_type,
-    ).model_dump()
+    )
 
 
 async def fetch_imdb_id(tmdb: aioTMDb, tmdb_id: int, media_type: str) -> str | None:
@@ -78,14 +77,14 @@ async def fetch_imdb_id(tmdb: aioTMDb, tmdb_id: int, media_type: str) -> str | N
 
 async def search_media(
     pattern: str, page: int = 1, language: str | None = None
-) -> tuple[list[dict], int]:
+) -> tuple[list[MediaInfo], int]:
     async with ClientSession(raise_for_status=True) as session:
         tmdb = get_tmdb(language, session=session)
         search_result = await tmdb.search().multi(query=pattern, page=page)
-        items = [item for item in (search_result.results or [])]
+        items = [item for item in search_result.results or []]
         semaphore = asyncio.Semaphore(8)
 
-        async def fetch_with_limit(item: Any) -> dict:
+        async def fetch_with_limit(item: Any) -> MediaInfo:
             async with semaphore:
                 media_type = {
                     item.is_movie(): "movie",
@@ -101,32 +100,31 @@ async def search_media(
 
         data = await asyncio.gather(*(fetch_with_limit(item) for item in items))
         total_pages = search_result.total_pages or 0
-    return data, total_pages
+    return (data, total_pages)
 
 
-async def popular_media(page: int = 1, language: str | None = None) -> dict:
+async def popular_media(page: int = 1, language: str | None = None) -> PopularMedia:
     async with ClientSession(raise_for_status=True) as session:
         tmdb = get_tmdb(language, session=session)
         movies, tvs = await asyncio.gather(
             tmdb.trending().movie_weekly(page=page),
             tmdb.trending().tv_weekly(page=page),
         )
-
         semaphore = asyncio.Semaphore(8)
 
-        async def fetch_with_limit(item: Any, media_type: str) -> dict:
+        async def fetch_with_limit(item: Any, media_type: str) -> MediaInfo:
             async with semaphore:
                 imdb_id = await fetch_imdb_id(tmdb, item.id, media_type)
                 return build_media_data(item, imdb_id=imdb_id)
 
-        return {
-            "movies": await asyncio.gather(
+        return PopularMedia(
+            movies=await asyncio.gather(
                 *(fetch_with_limit(item, "movie") for item in movies.results or [])
             ),
-            "tvs": await asyncio.gather(
+            tvs=await asyncio.gather(
                 *(fetch_with_limit(item, "tv") for item in tvs.results or [])
             ),
-        }
+        )
 
 
 async def get_imdb_id(

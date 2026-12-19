@@ -6,24 +6,30 @@ from secrets import token_urlsafe
 
 from sqlalchemy import select
 
-from service.core.errors import ServiceError
+from service.core.errors import NotFoundError, ServiceError
 from service.models.database import AsyncSession, MCPToken, User
-from service.util.time import utc_isoformat
+from service.models.domain import DomainModel
 
 TOKEN_PREFIX = "cdm_mcp_"
 
 
-def token_metadata(token: MCPToken) -> dict:
-    return {
-        "id": token.id,
-        "name": token.name,
-        "prefix": token.prefix,
-        "createdAt": utc_isoformat(token.created_at),
-        "lastUsedAt": utc_isoformat(token.last_used_at) if token.last_used_at else None,
-    }
+class TokenMetadata(DomainModel):
+    id: int
+    name: str
+    prefix: str
+    created_at: datetime
+    last_used_at: datetime | None
 
 
-async def list_tokens(session: AsyncSession, user: User) -> list[dict]:
+class CreatedToken(TokenMetadata):
+    token: str
+
+
+def token_metadata(token: MCPToken) -> TokenMetadata:
+    return TokenMetadata.model_validate(token)
+
+
+async def list_tokens(session: AsyncSession, user: User) -> list[TokenMetadata]:
     rows = await session.scalars(
         select(MCPToken)
         .where(MCPToken.user_id == user.id)
@@ -32,7 +38,7 @@ async def list_tokens(session: AsyncSession, user: User) -> list[dict]:
     return [token_metadata(row) for row in rows]
 
 
-async def create_token(session: AsyncSession, user: User, name: str) -> dict:
+async def create_token(session: AsyncSession, user: User, name: str) -> CreatedToken:
     name = name.strip()
     if not name or len(name) > 100:
         raise ServiceError("Token name must contain 1 to 100 characters")
@@ -46,7 +52,7 @@ async def create_token(session: AsyncSession, user: User, name: str) -> dict:
     session.add(row)
     await session.commit()
     await session.refresh(row)
-    return {**token_metadata(row), "token": plaintext}
+    return CreatedToken(**token_metadata(row).model_dump(), token=plaintext)
 
 
 async def revoke_token(session: AsyncSession, user: User, token_id: int) -> None:
@@ -54,7 +60,7 @@ async def revoke_token(session: AsyncSession, user: User, token_id: int) -> None
         select(MCPToken).where(MCPToken.id == token_id, MCPToken.user_id == user.id)
     )
     if row is None:
-        raise ServiceError("Token not found", 404)
+        raise NotFoundError("Token not found")
     await session.delete(row)
     await session.commit()
 

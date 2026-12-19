@@ -2,11 +2,26 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from service.core.mcp_tokens import create_token, list_tokens, revoke_token
+from service.core.mcp_tokens import (
+    CreatedToken,
+    TokenMetadata,
+    create_token,
+    list_tokens,
+    revoke_token,
+)
+from service.models.api import BaseData
 from service.models.database import AsyncSession, User, get_session
 from service.util.auth import manager
 
 router = APIRouter()
+
+
+class MCPTokenData(BaseData, TokenMetadata):
+    pass
+
+
+class CreatedMCPTokenData(BaseData, CreatedToken):
+    pass
 
 
 class NewMCPToken(BaseModel):
@@ -17,7 +32,12 @@ class NewMCPToken(BaseModel):
 async def get_tokens(
     user: User = Depends(manager), session: AsyncSession = Depends(get_session)
 ) -> dict:
-    return {"data": await list_tokens(session, user)}
+    return {
+        "data": [
+            MCPTokenData.model_validate(token).model_dump()
+            for token in await list_tokens(session, user)
+        ]
+    }
 
 
 @router.post("/")
@@ -27,7 +47,9 @@ async def generate_token(
     session: AsyncSession = Depends(get_session),
 ) -> JSONResponse:
     return JSONResponse(
-        await create_token(session, user, data.name),
+        CreatedMCPTokenData.model_validate(
+            await create_token(session, user, data.name)
+        ).model_dump(),
         status_code=201,
         headers={"Cache-Control": "no-store"},
     )

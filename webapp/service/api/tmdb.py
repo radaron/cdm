@@ -21,7 +21,9 @@ async def get_popular(
 ) -> JSONResponse:
     popular_data = await popular_media(page=page, language=language)
     return JSONResponse(
-        TmdbPopularResponse(data=TmdbPopularData(**popular_data)).model_dump()
+        TmdbPopularResponse(
+            data=TmdbPopularData.model_validate(popular_data)
+        ).model_dump()
     )
 
 

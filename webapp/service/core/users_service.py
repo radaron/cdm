@@ -2,28 +2,27 @@ from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from service.core.errors import service_result
-from service.models.api import (
-    MeData,
-    ModifyMyData,
-    ModifyUserData,
-    NewUserData,
-    UserData,
+from service.core.errors import (
+    ForbiddenError,
+    NotFoundError,
+    ServiceError,
 )
-from service.models.database import (
-    AsyncSession,
-    Device,
-    User,
-    user_device_association,
+from service.models.database import AsyncSession, Device, User, user_device_association
+from service.models.domain import (
+    NewUser,
+    PasswordChange,
+    ProfileChanges,
+    UserProfile,
+    UserSummary,
 )
 from service.util.auth import Hasher
 from service.util.configuration import settings
 from service.util.logger import logger
 
 
-async def register(data: NewUserData, session: AsyncSession, user: User) -> dict:
+async def register(data: NewUser, session: AsyncSession, user: User) -> None:
     if not user.is_admin:
-        return service_result({"message": "Forbidden"}, status_code=403)
+        raise ForbiddenError("Forbidden")
     try:
         new_user = User(
             email=data.email,
@@ -35,38 +34,28 @@ async def register(data: NewUserData, session: AsyncSession, user: User) -> dict
         await session.commit()
     except Exception as e:
         logger.error(e)
-        return service_result({"message": "User creation failed"}, status_code=400)
-    return service_result({"message": "User created successfully"})
+        raise ServiceError("User creation failed")
+    return
 
 
-async def get_users(session: AsyncSession, user: User) -> dict:
+async def get_users(session: AsyncSession, user: User) -> list[UserSummary]:
     if not user.is_admin:
-        return service_result({"message": "Forbidden"}, status_code=403)
-    user_objects = await session.execute(select(User))
-    user_objects = user_objects.scalars().all()
-    return service_result(
-        {
-            "data": {
-                "users": [
-                    UserData(id=u.id, email=u.email, name=u.name).model_dump()
-                    for u in user_objects
-                ]
-            }
-        }
-    )
+        raise ForbiddenError("Forbidden")
+    rows = (await session.execute(select(User))).scalars().all()
+    return [UserSummary.model_validate(row) for row in rows]
 
 
 async def delete_user(
     session: AsyncSession, user: User, user_id: int | None = None
-) -> dict:
+) -> None:
     if not user.is_admin:
-        return service_result({"message": "Forbidden"}, status_code=403)
+        raise ForbiddenError("Forbidden")
     if user_id == user.id:
-        return service_result({"message": "Cannot delete yourself"}, status_code=400)
+        raise ServiceError("Cannot delete yourself")
     result = await session.execute(select(User).where(User.id == user_id))
     user_object = result.scalars().first()
     if user_object is None:
-        return service_result({"message": "User not found"}, status_code=404)
+        raise NotFoundError("User not found")
     result = await session.execute(
         select(Device)
         .join(user_device_association)
@@ -79,32 +68,30 @@ async def delete_user(
             await session.delete(device)
     await session.delete(user_object)
     await session.commit()
-    return service_result({"message": f"User {user_id} deleted successfully"})
+    return
 
 
 async def modify_user_by_id(
-    data: ModifyUserData, session: AsyncSession, user: User, user_id: int | None = None
-) -> dict:
+    data: PasswordChange, session: AsyncSession, user: User, user_id: int | None = None
+) -> None:
     if not user.is_admin:
-        return service_result({"message": "Forbidden"}, status_code=403)
+        raise ForbiddenError("Forbidden")
     result = await session.execute(select(User).where(User.id == user_id))
     user_object = result.scalars().first()
     if user_object is None:
-        return service_result({"message": "User not found"}, status_code=404)
+        raise NotFoundError("User not found")
     if len(data.password) == 0:
-        return service_result({"message": "Password cannot be empty"}, status_code=400)
+        raise ServiceError("Password cannot be empty")
     user_object.password = Hasher.get_password_hash(data.password)
     await session.commit()
-    return service_result(
-        {"message": f"User {user_id} password updated successfully"}, status_code=200
-    )
+    return
 
 
-async def modify_user(data: ModifyMyData, session: AsyncSession, user: User) -> dict:
+async def modify_user(data: ProfileChanges, session: AsyncSession, user: User) -> None:
     result = await session.execute(select(User).where(User.id == user.id))
     user_object = result.scalars().first()
     if user_object is None:
-        return service_result({"message": "Forbidden"}, status_code=403)
+        raise ForbiddenError("Forbidden")
     if isinstance(data.ncore_user, str) and isinstance(data.ncore_pass, str):
         cipher_suite = Fernet(settings.secret_key)
         user_object.ncore_user = data.ncore_user
@@ -118,19 +105,14 @@ async def modify_user(data: ModifyMyData, session: AsyncSession, user: User) -> 
     if data.name is not None:
         user_object.name = data.name
     await session.commit()
-    return service_result(
-        {"message": f"User {user.id} updated successfully"}, status_code=200
-    )
+    return
 
 
-def get_user(user: User) -> dict:
-    return service_result(
-        MeData(
-            email=user.email,
-            is_admin=user.is_admin,
-            name=user.name,
-            ncore_user=user.ncore_user,
-            is_ncore_credential_set=bool(user.ncore_user and user.ncore_pass),
-        ).model_dump(),
-        status_code=200,
+def get_user(user: User) -> UserProfile:
+    return UserProfile(
+        email=user.email,
+        name=user.name,
+        is_admin=user.is_admin,
+        ncore_user=user.ncore_user,
+        is_ncore_credential_set=bool(user.ncore_user and user.ncore_pass),
     )
