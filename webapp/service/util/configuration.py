@@ -1,10 +1,13 @@
 from functools import cache
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
     ncore_username: str
     ncore_password: str
 
@@ -26,6 +29,11 @@ class Settings(BaseSettings):
     smtp_port: int = 0
 
     torrent_dir: str = "/torrents"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
 
 
 class WebSettings(Settings):

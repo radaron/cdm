@@ -191,6 +191,7 @@ services:
 - `NCORE_USERNAME` and `NCORE_PASSWORD` also need for the searching logic
 - `TMDB_API_KEY` - Create your own key [here](https://www.themoviedb.org/settings/api).
 - `SECRET_KEY` is need session and credential encryption. It is a 32 url-safe base64-encoded string.
+- `LOG_LEVEL` sets the logging level for the webapp, MCP server, and worker. It defaults to `INFO`; supported values are `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL` (case-insensitive).
 
 ### Worker
 
@@ -210,7 +211,7 @@ Run `cdm-worker` alongside `cdm-server` using the same image with a different co
     container_name: cdm-worker
     command: >
       python -m celery -A worker.celery_app worker
-      --beat --loglevel=info
+      --beat
     depends_on:
       - mysql
       - redis

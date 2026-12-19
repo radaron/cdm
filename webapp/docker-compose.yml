@@ -37,7 +37,7 @@ services:
     container_name: cdm-worker
     command: >
       python -m celery -A worker.celery_app worker
-      --beat --loglevel=info
+      --beat
     depends_on:
       - mysql
       - redis

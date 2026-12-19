@@ -49,11 +49,12 @@ from service.models.domain import (
     ProfileChanges,
 )
 from service.util.configuration import get_mcp_settings
+from service.util.logger import configure_logging
 from service.util.time import utc_isoformat
 
 mcp_settings = get_mcp_settings()
+configure_logging()
 logger = logging.getLogger(__name__)
-logging.getLogger().setLevel(logging.INFO)
 SERVER_VERSION = tomllib.loads(
     (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
 )["project"]["version"]
@@ -497,4 +498,10 @@ app = mcp.http_app(path="/mcp", stateless_http=True)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=mcp_settings.mcp_host, port=mcp_settings.mcp_port)
+    uvicorn.run(
+        app,
+        host=mcp_settings.mcp_host,
+        port=mcp_settings.mcp_port,
+        log_config=None,
+        log_level=mcp_settings.log_level.lower(),
+    )
