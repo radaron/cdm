@@ -16,9 +16,9 @@ def send_wishlist_status_email(to_email: str, outcomes: list[dict]) -> None:
         logger.warning("SMTP not configured, skipping batch email to %s", to_email)
         return
 
-    downloaded = sum(1 for o in outcomes if o.get("success"))
+    queued = sum(1 for o in outcomes if o.get("success"))
     total = len(outcomes)
-    subject = f"CDM Wishlist: {downloaded}/{total} downloaded this week"
+    subject = f"CDM Wishlist: {queued}/{total} queued for download"
 
     plain = "\n".join(
         f"{'✓' if o.get('success') else ('✗' if o.get('found') else '⏳')} "

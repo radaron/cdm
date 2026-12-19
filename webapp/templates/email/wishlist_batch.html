@@ -10,13 +10,13 @@
     td { padding: 9px 14px; border-bottom: 1px solid #e0e0e0; }
     tr:last-child td { border-bottom: none; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 12px; font-weight: bold; }
-    .downloaded { background: #d4edda; color: #155724; }
+    .queued     { background: #d4edda; color: #155724; }
     .failed     { background: #f8d7da; color: #721c24; }
     .waiting    { background: #fff3cd; color: #856404; }
   </style>
 </head>
 <body>
-  <h2>CDM Wishlist — Weekly Scan Results</h2>
+  <h2>CDM Wishlist — Scan Results</h2>
   <table>
     <thead>
       <tr>
@@ -34,7 +34,7 @@
         <td>{{ item.torrent_type }}</td>
         <td>
           {% if item.success %}
-            <span class="badge downloaded">DOWNLOADED</span>
+            <span class="badge queued">QUEUED</span>
           {% elif item.found %}
             <span class="badge failed">FAILED</span>
           {% else %}

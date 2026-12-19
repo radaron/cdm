@@ -379,7 +379,7 @@ requires-dist = [
 
 [[package]]
 name = "cdmctl"
-version = "1.6.2"
+version = "1.6.3"
 source = { editable = "cli" }
 dependencies = [
     { name = "httpx" },

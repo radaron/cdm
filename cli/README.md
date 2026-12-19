@@ -8,6 +8,17 @@ Command-line interface for [CDM Server](../README.md).
 pip install cdmctl
 ```
 
+### Shell completion
+
+Install shell completion for commands and options:
+
+```bash
+cdm --install-completion
+```
+
+Restart your shell after installation. Use `cdm --show-completion` to print the
+completion script for manual setup.
+
 ## Quick Start
 
 ```bash
