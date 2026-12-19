@@ -1,4 +1,3 @@
-from functools import cache
 from typing import Any, Literal
 
 from pydantic import Field, field_validator
@@ -37,9 +36,18 @@ class Settings(BaseSettings):
 
 
 class WebSettings(Settings):
-    admin_email: str
-    admin_password: str
-    allowed_origins: str
+    admin_email: str = ""
+    admin_password: str = ""
+    allowed_origins: str = ""
+
+    def validate_required(self) -> None:
+        missing = [
+            name.upper()
+            for name in ("admin_email", "admin_password", "allowed_origins")
+            if not getattr(self, name)
+        ]
+        if missing:
+            raise ValueError(f"Missing web settings: {', '.join(missing)}")
 
     @property
     def allowed_origins_list(self) -> list[str]:
@@ -51,14 +59,6 @@ class MCPSettings(Settings):
     mcp_port: int = Field(default=8001, ge=1, le=65535)
 
 
-@cache
-def get_web_settings() -> WebSettings:
-    return WebSettings()
-
-
-@cache
-def get_mcp_settings() -> MCPSettings:
-    return MCPSettings()
-
-
 settings = Settings()
+web_settings = WebSettings()
+mcp_settings = MCPSettings()

@@ -48,11 +48,10 @@ from service.models.domain import (
     PasswordChange,
     ProfileChanges,
 )
-from service.util.configuration import get_mcp_settings
+from service.util.configuration import mcp_settings
 from service.util.logger import configure_logging
 from service.util.time import utc_isoformat
 
-mcp_settings = get_mcp_settings()
 configure_logging()
 logger = logging.getLogger(__name__)
 SERVER_VERSION = tomllib.loads(

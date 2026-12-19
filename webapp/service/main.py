@@ -27,9 +27,10 @@ from service.util.auth import (
     create_admin_user,
     decode_user_refresh_token,
 )
-from service.util.configuration import get_web_settings
+from service.util.configuration import web_settings
 
-allowed_origins = get_web_settings().allowed_origins_list
+web_settings.validate_required()
+allowed_origins = web_settings.allowed_origins_list
 NON_SPA_PREFIXES = ("/api", "/assets")
 
 
