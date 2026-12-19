@@ -15,6 +15,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.dependencies import get_access_token
+from ncoreparser import SearchParamType
 from pydantic import BaseModel, Field, ValidationError
 from pydantic.alias_generators import to_camel
 from sqlalchemy import select
@@ -104,7 +105,11 @@ mcp = FastMCP(
     version=SERVER_VERSION,
     instructions=(
         "Manage CDM using the authenticated user's permissions. "
-        "Downloads and torrent instructions are queued for devices. "
+        "Use devices_list to select device IDs. nCore IDs from search are for "
+        "download; device-local IDs from status_list are for torrent controls. "
+        "Downloads, torrent controls, and wishlist scans are queued operations; "
+        "a successful response does not imply completion. TMDB language controls "
+        "metadata text; nCore categories select release quality/language. "
         "User management requires administrator permission."
     ),
     auth=CDMTokenVerifier(),
@@ -190,7 +195,12 @@ async def invoke(
 
 @mcp.tool(annotations=READ)
 async def whoami() -> dict:
-    """Get the current user's name, email, admin status, and nCore setup status."""
+    """Get your CDM profile, administrator flag, and nCore credential setup status.
+
+    Returns name, email, isAdmin, ncoreUser, and isNcoreCredentialSet. No passwords are
+    returned. Use isAdmin to determine whether user-management tools are available
+    to you.
+    """
     return await invoke(users.get_user)
 
 
@@ -201,7 +211,21 @@ async def update_profile(
     ncore_user: str | None = None,
     ncore_pass: str | None = None,
 ) -> dict:
-    """Update your profile. Supply both nCore fields; empty strings clear them."""
+    """Update your own CDM name, login password, or nCore download credentials.
+
+    Omitted fields remain unchanged; provide at least one field. Set both ncore_user
+    and ncore_pass together. Send both as empty strings to clear your override and
+    use the server's nCore credentials for downloads.
+
+    Args:
+        name: New CDM display name; omit to keep the current value.
+        password: New nonempty CDM login password; omit to keep the current
+            password.
+        ncore_user: Your nCore username; provide with ncore_pass. Set both to
+            empty strings to clear the override.
+        ncore_pass: Your nCore password; provide with ncore_user. Set both to
+            empty strings to clear the override.
+    """
     if all((value is None for value in (name, password, ncore_user, ncore_pass))):
         raise ToolError("Provide at least one profile field")
     if (ncore_user is None) != (ncore_pass is None):
@@ -217,13 +241,32 @@ async def update_profile(
 
 @mcp.tool(annotations=READ)
 async def users_list() -> dict:
-    """List all users (administrator only)."""
+    """List CDM user IDs, names, and email addresses (administrator only).
+
+    Use data.users[].id for users_delete and users_passwd. These IDs identify CDM
+    accounts and are unrelated to device and torrent IDs.
+    """
     return await invoke(users.get_users, collection="users")
 
 
 @mcp.tool(annotations=WRITE)
-async def users_add(email: str, name: str, password: str, admin: bool = False) -> dict:
-    """Create a user, optionally an administrator (administrator only)."""
+async def users_add(
+    email: str,
+    name: str,
+    password: str,
+    admin: bool = False,
+) -> dict:
+    """Create a CDM login account (administrator only).
+
+    The email must be unique. admin defaults to false; true grants administrator
+    privileges. Creation does not share existing devices with the new account.
+
+    Args:
+        email: Unique login email address for the new CDM user.
+        name: Display name for the new CDM user.
+        password: Initial CDM login password for the new user.
+        admin: Whether to grant administrator privileges; defaults to false.
+    """
     return await invoke(
         users.register,
         data=NewUser(email=email, name=name, password=password, is_admin=admin),
@@ -232,8 +275,17 @@ async def users_add(email: str, name: str, password: str, admin: bool = False) -
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def users_delete(user_id: PositiveInt) -> dict:
-    """Delete another user and their MCP tokens (administrator only)."""
+async def users_delete(
+    user_id: PositiveInt,
+) -> dict:
+    """Delete another CDM user and revoke their MCP tokens (administrator only).
+
+    Use a user ID from users_list. Devices shared only with that user are also removed
+    from CDM. You cannot delete your own account.
+
+    Args:
+        user_id: CDM user ID from users_list.data.users[].id.
+    """
     return await invoke(
         users.delete_user,
         user_id=user_id,
@@ -242,8 +294,19 @@ async def users_delete(user_id: PositiveInt) -> dict:
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def users_passwd(user_id: PositiveInt, password: str) -> dict:
-    """Change another user's password (administrator only)."""
+async def users_passwd(
+    user_id: PositiveInt,
+    password: str,
+) -> dict:
+    """Set a CDM user's login password (administrator only).
+
+    Use a user ID from users_list. This changes their CDM password, not their nCore
+    password. Non-administrators can change their own password with update_profile.
+
+    Args:
+        user_id: CDM user ID from users_list.data.users[].id.
+        password: New nonempty CDM login password for the selected user.
+    """
     return await invoke(
         users.modify_user_by_id,
         user_id=user_id,
@@ -254,13 +317,28 @@ async def users_passwd(user_id: PositiveInt, password: str) -> dict:
 
 @mcp.tool(annotations=READ)
 async def devices_list() -> dict:
-    """List devices shared with you, including status and settings."""
+    """List the devices shared with your CDM account.
+
+    Returns data.devices with id, name, active, updated, settings, and userEmails. Use
+    these IDs for download, wishlist_add, and status tools. active indicates a
+    recent device heartbeat. Device client API tokens are excluded.
+    """
     return await invoke(devices.get_devices, collection="devices")
 
 
 @mcp.tool(annotations=WRITE)
-async def devices_add(name: str) -> dict:
-    """Create a device owned by the current user."""
+async def devices_add(
+    name: str,
+) -> dict:
+    """Register a new CDM device owned by your account.
+
+    The name must be unique. This creates a device record; it does not install or
+    connect a torrent client. Use devices_list afterwards to find its ID and
+    heartbeat status. Device client API tokens are not returned.
+
+    Args:
+        name: Unique device name used to identify the target in devices_list.
+    """
     return await invoke(
         devices.add_device,
         data=NewDevice(name=name),
@@ -269,8 +347,19 @@ async def devices_add(name: str) -> dict:
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def devices_delete(device_id: PositiveInt) -> dict:
-    """Delete a device you have access to, including its sharing configuration."""
+async def devices_delete(
+    device_id: PositiveInt,
+) -> dict:
+    """Delete an accessible device record and its CDM sharing configuration.
+
+    Use a device ID from devices_list. This removes the device from CDM; it does not
+    queue deletion of individual torrents or their files. Use status_delete for a
+    specific torrent and its data.
+
+    Args:
+        device_id: CDM device ID from devices_list.data.devices[].id; you must
+            have access to it.
+    """
     return await invoke(
         devices.delete_device,
         device_id=device_id,
@@ -309,10 +398,37 @@ async def search_results(
 async def search(
     pattern: str,
     where: Literal["name", "leiras", "imdb", "cimke"] = "name",
-    category: str = "all_own",
+    category: Annotated[
+        str,
+        Field(
+            examples=["all_own", "hd", "hd_hun", "hdser_hun"],
+            json_schema_extra={
+                "enum": [category.value for category in SearchParamType]
+            },
+        ),
+    ] = "all_own",
     page: PositiveInt = 1,
 ) -> dict:
-    """Search nCore torrents by pattern, field, category, and page."""
+    """Search nCore releases by title, description, IMDb ID, or tag.
+
+    Returns page, totalPages, and torrents; each torrent's id is an nCore tracker ID
+    for download. For an exact title match, obtain imdbId from TMDB and search with
+    where="imdb". This search does not queue downloads.
+
+    The available field lists accessible device IDs not currently reporting that
+    tracker torrent. Check devices_list for device heartbeat status.
+
+    Args:
+        pattern: Search text for the selected field; use an IMDb ID such as
+            tt1375666 when where is imdb.
+        where: Search field: name = release name, leiras = description, imdb =
+            IMDb ID, cimke = label/tag.
+        category: Exact nCore category value. all_own uses the default
+            selection; hd/hd_hun are movie categories and hdser/hdser_hun are
+            series categories. The _hun suffix selects Hungarian releases.
+        page: One-based page number. Defaults to 1; use the returned totalPages
+            to navigate.
+    """
     return await invoke(
         search_results, pattern=pattern, where=where, category=category, page=page
     )
@@ -326,8 +442,23 @@ async def queue_download(
 
 
 @mcp.tool(annotations=WRITE)
-async def download(torrent_id: PositiveInt, device_id: PositiveInt) -> dict:
-    """Queue an nCore torrent for download on a device you have access to."""
+async def download(
+    torrent_id: PositiveInt,
+    device_id: PositiveInt,
+) -> dict:
+    """Queue an nCore search result for download on a selected CDM device.
+
+    Use torrent_id from search results and device_id from devices_list. TMDB IDs, IMDb
+    IDs, and device-local status IDs are different identifiers. Success means
+    queued for the device, not downloaded; use status_list on that device to
+    inspect subsequent progress.
+
+    Args:
+        torrent_id: nCore tracker torrent ID from search.torrents[].id; not a
+            TMDB ID, IMDb ID, or device-local status ID.
+        device_id: CDM device ID from devices_list.data.devices[].id; you must
+            have access to it.
+    """
     return await invoke(queue_download, torrent_id=torrent_id, device_id=device_id)
 
 
@@ -343,8 +474,25 @@ async def download_status(
 
 
 @mcp.tool(annotations=READ)
-async def status_list(device_id: PositiveInt | None = None) -> dict:
-    """Get download status. Defaults to your first device when omitted."""
+async def status_list(
+    device_id: PositiveInt | None = None,
+) -> dict:
+    """Read the latest cached torrent status for a device you can access.
+
+    Returns deviceId, deviceName, and torrents. Each torrent's id is local to that
+    device and is used by status_start, status_stop, and status_delete. It is not
+    the nCore ID returned by search. Progress is a percentage and totalSize is in
+    bytes.
+
+    When device_id is omitted, the first accessible device is selected. If you have no
+    devices, deviceId and deviceName are null. An empty torrent list can also mean
+    no recent status was reported; it does not prove a queued download has
+    completed.
+
+    Args:
+        device_id: CDM device ID from devices_list. If omitted, uses the first
+            accessible device. Specify it to select the intended device.
+    """
     return await invoke(download_status, device_id=device_id)
 
 
@@ -372,9 +520,21 @@ async def send_instruction(
 
 @mcp.tool(annotations=WRITE)
 async def status_start(
-    torrent_id: PositiveInt, device_id: PositiveInt | None = None
+    torrent_id: PositiveInt,
+    device_id: PositiveInt | None = None,
 ) -> dict:
-    """Queue a resume instruction. Defaults to your first device."""
+    """Queue a resume instruction for an existing torrent on a device.
+
+    Use a device-local torrent ID from status_list for the same device. Success only
+    acknowledges queueing; inspect status_list later for the device's reported
+    state.
+
+    Args:
+        torrent_id: Device-local torrent ID from status_list.torrents[].id for
+            the same device_id; not an nCore search ID.
+        device_id: CDM device ID from devices_list. If omitted, uses the first
+            accessible device. Specify it to select the intended device.
+    """
     return await invoke(
         send_instruction,
         instruction="start",
@@ -385,9 +545,20 @@ async def status_start(
 
 @mcp.tool(annotations=WRITE)
 async def status_stop(
-    torrent_id: PositiveInt, device_id: PositiveInt | None = None
+    torrent_id: PositiveInt,
+    device_id: PositiveInt | None = None,
 ) -> dict:
-    """Queue a pause instruction. Defaults to your first device."""
+    """Queue a pause instruction for an existing torrent on a device.
+
+    Use a device-local torrent ID from status_list for the same device. Pausing keeps
+    the torrent and its data. Success only acknowledges queueing.
+
+    Args:
+        torrent_id: Device-local torrent ID from status_list.torrents[].id for
+            the same device_id; not an nCore search ID.
+        device_id: CDM device ID from devices_list. If omitted, uses the first
+            accessible device. Specify it to select the intended device.
+    """
     return await invoke(
         send_instruction, instruction="stop", torrent_id=torrent_id, device_id=device_id
     )
@@ -395,9 +566,21 @@ async def status_stop(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def status_delete(
-    torrent_id: PositiveInt, device_id: PositiveInt | None = None
+    torrent_id: PositiveInt,
+    device_id: PositiveInt | None = None,
 ) -> dict:
-    """Queue deletion of a torrent and its data. Defaults to your first device."""
+    """Queue removal of a torrent and its downloaded data from a device.
+
+    This is destructive. Use the device-local torrent ID from status_list on the same
+    device. Success only acknowledges queueing, not completed removal. Use
+    status_stop to pause without deleting data.
+
+    Args:
+        torrent_id: Device-local torrent ID from status_list.torrents[].id for
+            the same device_id; not an nCore search ID.
+        device_id: CDM device ID from devices_list. If omitted, uses the first
+            accessible device. Specify it to select the intended device.
+    """
     return await invoke(
         send_instruction,
         instruction="delete",
@@ -407,8 +590,20 @@ async def status_delete(
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def status_clean(device_id: PositiveInt | None = None) -> dict:
-    """Queue cleanup of configured download paths. Defaults to your first device."""
+async def status_clean(
+    device_id: PositiveInt | None = None,
+) -> dict:
+    """Queue cleanup of unreferenced files and directories in device download paths.
+
+    This is a destructive filesystem operation across all configured download paths.
+    Paths referenced by the torrent client's current torrent list are protected. It
+    is not a request to pause or delete one torrent. Success only acknowledges
+    queueing for the selected device.
+
+    Args:
+        device_id: CDM device ID from devices_list. If omitted, uses the first
+            accessible device. Specify it to select the intended device.
+    """
     return await invoke(send_instruction, instruction="clean", device_id=device_id)
 
 
@@ -419,15 +614,45 @@ async def tmdb_results(pattern: str, page: int, language: str) -> dict:
 
 @mcp.tool(annotations=READ)
 async def tmdb_search(
-    pattern: str, page: PositiveInt = 1, language: str = "en"
+    pattern: str,
+    page: PositiveInt = 1,
+    language: str = "en",
 ) -> dict:
-    """Search TMDB movies and series by title, page, and language."""
+    """Search TMDB to identify a movie or series by title and year.
+
+    Returns page, totalPages, and results with title, year, mediaType, tmdbId, and
+    optional imdbId. Multi-search can also return people; choose a movie or TV
+    result for a download workflow. language controls metadata text, not torrent
+    audio or quality.
+
+    Use a non-null imdbId with search(where="imdb") to find nCore releases. A tmdbId is
+    not an nCore torrent ID. This tool does not queue downloads.
+
+    Args:
+        pattern: Movie or series title; use returned year and mediaType to
+            disambiguate matches.
+        page: One-based page number. Defaults to 1; use the returned totalPages
+            to navigate.
+        language: TMDB metadata language, e.g. en, hu, or en-US. Defaults to en;
+            does not select torrent audio.
+    """
     return await invoke(tmdb_results, pattern=pattern, page=page, language=language)
 
 
 @mcp.tool(annotations=READ)
-async def tmdb_popular(language: str = "en") -> dict:
-    """List popular movies and series in the requested language."""
+async def tmdb_popular(
+    language: str = "en",
+) -> dict:
+    """Browse weekly trending TMDB movies and series, grouped as movies and tvs.
+
+    language controls metadata text, not torrent audio or quality. Results include
+    optional imdbId values that can be used with search(where="imdb") to find nCore
+    releases. No download is queued.
+
+    Args:
+        language: TMDB metadata language, e.g. en, hu, or en-US. Defaults to en;
+            does not select torrent audio.
+    """
     return await invoke(tmdb.popular_media, language=language)
 
 
@@ -438,7 +663,12 @@ async def wishlist_items(user: User, session: AsyncSession) -> dict:
 
 @mcp.tool(annotations=READ)
 async def wishlist_list() -> dict:
-    """List your pending wishlist and its last availability check."""
+    """List your pending movie wishlist and the last finished availability scan.
+
+    Returns items and lastScan, which is null before a recorded scan. Use items[].id
+    for wishlist_delete. Entries are removed once a matching torrent is queued for
+    a device; use status_list to check actual download progress.
+    """
     return await invoke(wishlist_items)
 
 
@@ -448,13 +678,41 @@ def quality_types() -> dict:
 
 @mcp.tool(annotations=READ)
 async def wishlist_types() -> dict:
-    """List the supported nCore quality types for wishlist entries."""
+    """List the exact movie quality/category values accepted by wishlist_add.
+
+    Returns types, for example hd_hun for Hungarian HD movies and hd for HD movies in
+    the non-Hungarian category. These are nCore movie categories, not TMDB media
+    types or resolution guarantees.
+    """
     return await invoke(quality_types)
 
 
 @mcp.tool(annotations=WRITE)
-async def wishlist_add(imdb_id: str, device_id: PositiveInt, torrent_type: str) -> dict:
-    """Add a movie by IMDb ID and quality; queue an immediate availability check."""
+async def wishlist_add(
+    imdb_id: str,
+    device_id: PositiveInt,
+    torrent_type: Annotated[
+        str, Field(examples=["hd_hun"], json_schema_extra={"enum": MOVIE_TORRENT_TYPES})
+    ],
+) -> dict:
+    """Add a movie wishlist entry and queue an immediate availability check.
+
+    Use an IMDb ID, a device ID from devices_list, and an exact torrent_type from
+    wishlist_types. If no matching release is found, the entry stays pending for
+    scheduled retries. The same movie, device, and quality combination cannot be
+    added twice.
+
+    Success means the entry was saved and its check was queued. It does not mean a
+    release was found or downloaded. Background checks require the Celery worker.
+
+    Args:
+        imdb_id: IMDb title ID such as tt1375666, available as imdbId in TMDB
+            results; not a numeric tmdbId or torrent ID.
+        device_id: CDM device ID from devices_list.data.devices[].id; you must
+            have access to it.
+        torrent_type: Exact value returned by wishlist_types.types, such as
+            hd_hun. Selects the desired nCore movie quality/language category.
+    """
     return await invoke(
         wishlist.add_wishlist_item,
         data=NewWishlistEntry(
@@ -466,13 +724,29 @@ async def wishlist_add(imdb_id: str, device_id: PositiveInt, torrent_type: str) 
 
 @mcp.tool(annotations=WRITE)
 async def wishlist_start() -> dict:
-    """Queue an availability check for your entire wishlist."""
+    """Queue a new availability scan for every item in your own wishlist.
+
+    The Celery worker performs the scan asynchronously. Success means queued, not
+    finished. Inspect wishlist_list for remaining items and lastScan; inspect
+    status_list for download progress after a match is queued.
+    """
     return await invoke(wishlist.start_wishlist_scan, message="Task started")
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def wishlist_delete(item_id: PositiveInt) -> dict:
-    """Remove an item from your own wishlist."""
+async def wishlist_delete(
+    item_id: PositiveInt,
+) -> dict:
+    """Remove one pending entry from your own wishlist.
+
+    Use the entry ID from wishlist_list. This removes future checks for that entry; it
+    does not cancel an in-progress check or delete a torrent already queued on a
+    device.
+
+    Args:
+        item_id: Wishlist entry ID from wishlist_list.items[].id; not a movie,
+            torrent, or device ID.
+    """
     return await invoke(
         wishlist.delete_wishlist_item, item_id=item_id, message="Removed from wishlist"
     )
