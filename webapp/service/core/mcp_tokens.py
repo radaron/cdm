@@ -8,21 +8,9 @@ from sqlalchemy import select
 
 from service.core.errors import NotFoundError, ServiceError
 from service.models.database import AsyncSession, MCPToken, User
-from service.models.domain import DomainModel
+from service.models.domain import CreatedToken, TokenMetadata
 
 TOKEN_PREFIX = "cdm_mcp_"
-
-
-class TokenMetadata(DomainModel):
-    id: int
-    name: str
-    prefix: str
-    created_at: datetime
-    last_used_at: datetime | None
-
-
-class CreatedToken(TokenMetadata):
-    token: str
 
 
 def token_metadata(token: MCPToken) -> TokenMetadata:

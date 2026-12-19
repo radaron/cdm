@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, field_serializer
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 from pydantic.alias_generators import to_camel
 
 from service.constant import Instruction
 from service.models.domain import (
+    CreatedToken,
     DeviceChanges,
     DeviceInfo,
     DownloadInfo,
@@ -17,6 +18,7 @@ from service.models.domain import (
     NewWishlistEntry,
     PasswordChange,
     ProfileChanges,
+    TokenMetadata,
     TorrentInfo,
     UserProfile,
     UserSummary,
@@ -185,3 +187,15 @@ class WishlistLastScanData(BaseData, WishlistScanInfo):
 
 class WishlistResponseMeta(BaseData):
     last_scan: WishlistLastScanData | None
+
+
+class MCPTokenData(BaseData, TokenMetadata):
+    pass
+
+
+class CreatedMCPTokenData(BaseData, CreatedToken):
+    pass
+
+
+class NewMCPToken(BaseData):
+    name: str = Field(min_length=1, max_length=100)

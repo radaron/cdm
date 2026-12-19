@@ -133,3 +133,15 @@ class WishlistInfo(DomainModel):
 class PopularMedia(DomainModel):
     movies: list[MediaInfo]
     tvs: list[MediaInfo]
+
+
+class TokenMetadata(DomainModel):
+    id: int
+    name: str
+    prefix: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class CreatedToken(TokenMetadata):
+    token: str

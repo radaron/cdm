@@ -1,25 +1,12 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 
 from service.core import mcp_tokens as operations
-from service.models.api import BaseData
+from service.models.api import CreatedMCPTokenData, MCPTokenData, NewMCPToken
 from service.models.database import AsyncSession, User, get_session
 from service.util.auth import manager
 
 router = APIRouter()
-
-
-class MCPTokenData(BaseData, operations.TokenMetadata):
-    pass
-
-
-class CreatedMCPTokenData(BaseData, operations.CreatedToken):
-    pass
-
-
-class NewMCPToken(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
 
 
 @router.get("/")
