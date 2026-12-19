@@ -334,12 +334,11 @@ From the repository root:
 make reqs
 make start-mcp
 make build-mcp
-make check-compose CDM_ENV_FILE=.env.example
+make check-compose
 ```
 
 `make start-mcp` loads `webapp/.env` and listens on port `8001`; the database schema
 must already be initialized by the webapp. `make build-mcp` builds the frontend and
 the shared backend image, tagged `cdmserver:local`. Set its container command to
 `python -m service.mcp_server` to run MCP. The existing server publishing workflow
-includes MCP in the published `cdmserver` image. `CDM_ENV_FILE` lets Compose use an
-alternative environment file; normal deployments default to `.env`.
+includes MCP in the published `cdmserver` image. Compose loads `webapp/.env`.

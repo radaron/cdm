@@ -26,7 +26,7 @@ services:
       - mysql
       - redis
     env_file:
-      - ${CDM_ENV_FILE:-.env}
+      - .env
     volumes:
       - torrent-files:/torrents
   cdm-worker:
@@ -42,7 +42,7 @@ services:
       - mysql
       - redis
     env_file:
-      - ${CDM_ENV_FILE:-.env}
+      - .env
     volumes:
       - torrent-files:/torrents
 
@@ -65,7 +65,7 @@ services:
       - redis
       - cdm-server
     env_file:
-      - ${CDM_ENV_FILE:-.env}
+      - .env
     volumes:
       - torrent-files:/torrents
 

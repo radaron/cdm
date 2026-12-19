@@ -1,5 +1,3 @@
-CDM_ENV_FILE ?= .env
-
 reqs-fe:
 	export NVM_DIR="$$HOME/.nvm" && \
 	[ -s "$$NVM_DIR/nvm.sh" ] && . "$$NVM_DIR/nvm.sh" && \
@@ -39,7 +37,7 @@ build-mcp: build-frontend
 	docker build --tag cdmserver:local --file Dockerfile ..
 
 check-compose:
-	CDM_ENV_FILE="$(CDM_ENV_FILE)" docker compose config --quiet
+	docker compose config --quiet
 
 start-frontend:
 	cd frontend && pnpm start
